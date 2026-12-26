@@ -59,7 +59,7 @@ Both are on by default and can be switched off in the tray menu.
 
 ### Light enough to forget
 
-Measured on one Windows 10 PC with a 143 Hz display: about 20 MB of private memory at rest, against 226 MB for v0.12.2 with its notification helper, and animation at the display's own refresh rate. At rest the window draws nothing. The line's colour carries the state: the agent's colour while it works, amber when it needs you, grey when idle.
+Measured on one Windows 10 PC with a 143 Hz display: about 24 MB of private memory at rest, against 226 MB for v0.12.2 with its notification helper, and animation at the display's own refresh rate. At rest the window draws nothing. The line's colour carries the state: the agent's colour while it works, amber when it needs you, grey when idle.
 
 - A pixel companion has its own place on the card and acts out the first agent: it hops while work runs, claps when you are needed, and naps when idle. It moves only while you can see it.
 - Top, bottom, left, right, or free placement, with edge snapping. Drag the open card anywhere, or the panel by its top grip.
