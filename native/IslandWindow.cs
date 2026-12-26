@@ -177,6 +177,7 @@ sealed partial class IslandWindow : Window
             view.Opacity.Stiffness = on ? 300 : 900; view.Opacity.Damping = on ? 34 : 60;
         }
         PlaceHotZone(); UpdateLife();
+        if (next == "hover" && !same && animate) (hoverRows.FirstOrDefault()?.Pet ?? companion).Peek(); // a sleeping companion opens its eyes for a moment
         if (animate && SystemParameters.ClientAreaAnimation) StartTicking(); else SnapMotion();
         if (next == "workspace" && !same && activate && !diagnostic) { Activate(); Focus(); }
         if (next == "hidden" && !diagnostic) { settle.Interval = TimeSpan.FromSeconds(2.5); settle.Start(); }

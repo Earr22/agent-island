@@ -18,7 +18,8 @@ sealed partial class IslandWindow
     readonly List<AgentRow> hoverRows = new(), workspaceRows = new();
     readonly StackPanel compactLine = new(), hoverList = new(), workspaceAgents = new(), workspaceCards = new(), workspaceEvents = new();
     readonly StackPanel resting = new() { Orientation = Orientation.Horizontal, Margin = new(18, 11, 18, 11) };
-    readonly PixelCompanion companion = new();
+    // The pixel companion: beside the first agent, on a notice, in the compact capsule, or alone on the empty card.
+    readonly PixelCompanion companion = new(), compactPet = new(), noticePet = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0, 0, 0) };
     readonly TextBlock compactText = Paint.Text("", 11.5, "#E9EDF6", true), recentHeader = Paint.Text("最近", 11, "#7F8A9E");
     readonly Image noticeIcon = new() { Width = 36, Height = 36 };
     readonly Ellipse noticeBadge = new() { Width = 11, Height = 11, Stroke = Paint.Brush("#0E1014"), StrokeThickness = 2, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new(0, 0, -3, -3) };
@@ -49,7 +50,7 @@ sealed partial class IslandWindow
             ColumnDefinitions.Add(new() { Width = new(42) }); ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             icon.HorizontalAlignment = HorizontalAlignment.Left; icon.VerticalAlignment = VerticalAlignment.Center; Children.Add(icon);
             var title = new DockPanel { LastChildFill = false }; title.Children.Add(name); title.Children.Add(dot);
-            var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 14, 0) }; copy.Children.Add(title); detail.Margin = new(0, 2, 0, 0); copy.Children.Add(detail); SetColumn(copy, 1); Children.Add(copy);
+            copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 14, 0) }; copy.Children.Add(title); detail.Margin = new(0, 2, 0, 0); copy.Children.Add(detail); SetColumn(copy, 1); Children.Add(copy);
             limits.Children.Add(five); limits.Children.Add(week); SetColumn(limits, 2); Children.Add(limits); SetColumn(none, 2); Children.Add(none);
         }
         public void Show(Agent agent, Usage? usage)
@@ -64,6 +65,16 @@ sealed partial class IslandWindow
         }
         public bool ShowsResets => five.ResetText.Length > 0 && week.ResetText.Length > 0;
         public bool Breathing => dot.HasAnimatedProperties;
+        public PixelCompanion? Pet { get; private set; }
+        readonly StackPanel copy;
+        // The companion stands by the first agent and acts out its state.
+        public void Accompany(bool lead)
+        {
+            if (lead == (Pet?.Visibility == Visibility.Visible)) return;
+            if (Pet == null) { Pet = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 14, 0) }; SetColumn(Pet, 1); Children.Add(Pet); }
+            Pet.Visibility = lead ? Visibility.Visible : Visibility.Collapsed; copy.Margin = new(0, 0, lead ? 50 : 14, 0);
+        }
+        public void Play(bool visible) => Pet?.SetState(Agent?.TaskState.Status is "waiting" or "working" ? Agent.TaskState.Status : "idle", visible && Pet.Visibility == Visibility.Visible);
         // A working agent's dot breathes, but only while someone is looking at it.
         public void Breathe(bool visible)
         {
@@ -100,7 +111,7 @@ sealed partial class IslandWindow
         var badge = new Grid { Width = 36, Height = 36, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new(18, 0, 0, 0) }; badge.Children.Add(noticeIcon); badge.Children.Add(noticeBadge); card.Children.Add(badge);
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 14, 0, 15) }; words.Children.Add(noticeTitle);
         noticeText.TextWrapping = TextWrapping.Wrap; noticeText.MaxHeight = 34; noticeText.Margin = new(0, 3, 0, 0); words.Children.Add(noticeText); Grid.SetColumn(words, 1); card.Children.Add(words);
-        Grid.SetColumn(noticeMeter, 2); card.Children.Add(noticeMeter); card.ColumnDefinitions.Add(new() { Width = new(18) });
+        var side = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center }; side.Children.Add(noticePet); side.Children.Add(noticeMeter); Grid.SetColumn(side, 2); card.Children.Add(side); card.ColumnDefinitions.Add(new() { Width = new(18) });
 
         var sheet = new Grid { Background = Brushes.Transparent };
         dragGrip.Child = new Border { Width = 32, Height = 3, CornerRadius = new(1.5), Background = Paint.Brush("#3DFFFFFF"), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
@@ -163,12 +174,13 @@ sealed partial class IslandWindow
             foreach (var row in rows) list.Children.Add(row);
             if (rows.Count == 0) { if (resting.Parent is Panel old) old.Children.Remove(resting); list.Children.Add(resting); }
         }
-        for (var i = 0; i < shown.Length; i++) rows[i].Show(shown[i], backend.UsageOf(shown[i].Id));
+        for (var i = 0; i < shown.Length; i++) { rows[i].Show(shown[i], backend.UsageOf(shown[i].Id)); rows[i].Accompany(i == 0); }
     }
     void FillCompact(Agent[] agents, bool waiting)
     {
         compactLine.Orientation = Side ? Orientation.Vertical : Orientation.Horizontal; ((Border)compactLine.Parent!).Padding = Side ? new(0, 10, 0, 10) : new(9, 0, 13, 0);
-        compactLine.Children.Clear();
+        compactLine.Children.Clear(); if (!Side) compactLine.Children.Add(compactPet); compactPet.Margin = new(0, 0, agents.Length == 0 ? 2 : 7, 0);
+        compactPet.SetState(waiting ? "waiting" : agents.FirstOrDefault()?.TaskState.Status == "working" ? "working" : "idle", false); // may stay on screen for hours: a pose, not a dance
         foreach (var agent in agents.Take(3)) compactLine.Children.Add(new Image { Source = AgentIcons.Get(agent.Id), Width = 20, Height = 20, Margin = Side ? new(0, 2, 0, 2) : new(0, 0, 5, 0), Opacity = agent.TaskState.Status == "idle" && agents[0].TaskState.Status != "idle" ? .45 : 1 });
         if (Side) return;
         var usage = agents.Length == 0 ? null : backend.UsageOf(agents[0].Id)?.Windows.FirstOrDefault(w => w.Id == "primary");
@@ -219,11 +231,13 @@ sealed partial class IslandWindow
         var passed = DateTimeOffset.UtcNow - at;
         return passed.TotalMinutes < 1 ? "刚刚" : passed.TotalHours < 1 ? $"{(int)passed.TotalMinutes} 分钟前" : at.LocalDateTime.Date == DateTime.Now.Date ? at.LocalDateTime.ToString("HH:mm", CultureInfo.InvariantCulture) : at.LocalDateTime.ToString("M-d HH:mm", CultureInfo.InvariantCulture);
     }
-    // The companion keeps the empty card company. Everything that moves does so only while it is seen.
+    // Everything that moves does so only while it is seen.
     void UpdateLife()
     {
         companion.SetState("idle", mode == "hover" && hoverRows.Count == 0);
-        foreach (var row in hoverRows) row.Breathe(mode == "hover"); foreach (var row in workspaceRows) row.Breathe(mode == "workspace");
+        foreach (var row in hoverRows) { row.Breathe(mode == "hover"); row.Play(mode == "hover"); }
+        foreach (var row in workspaceRows) { row.Breathe(mode == "workspace"); row.Play(mode == "workspace"); }
+        noticePet.SetState(noticeEvent?.Type is "success" or "notification" ? "working" : "waiting", mode == "notice");
     }
     void Jump(Target target)
     {

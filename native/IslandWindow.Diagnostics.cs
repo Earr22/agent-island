@@ -52,12 +52,13 @@ sealed partial class IslandWindow
             await Measure("open-first", () => ChangeMode("hover")); Capture("hover-two");
             Check("hover-lists-running-agents", hoverRows.Select(r => r.Agent!.Id).SequenceEqual(new[] { "codex", "claude" }));
             Check("working-agent-breathes-while-seen", hoverRows[0].Breathing && !hoverRows[1].Breathing);
+            Check("companion-stands-by-the-first-agent", hoverRows[0].Pet is { IsVisible: true, HasActiveClocks: true } && hoverRows[1].Pet == null && hoverRows[0].Pet!.TranslatePoint(new(28, 0), hover.Root).X <= hoverRows[0].Limits.TranslatePoint(new(), hover.Root).X);
             Check("hover-shows-both-limits", hoverRows.All(r => r.HasLimits && r.Reading.Five.EndsWith('%') && r.Reading.Week.EndsWith('%')));
             Check("limits-stay-inside-the-row", hoverRows.All(r => r.Limits.TranslatePoint(new(r.Limits.ActualWidth, 0), hover.Root).X <= CardWidth - 15));
             Check("every-agent-has-its-own-icon", AgentCatalog.Kinds.Select(k => AgentIcons.Get(k.Id)).Append(AgentIcons.Get("system")).Append(AgentIcons.Get("anything")).Distinct().Count() == AgentCatalog.Kinds.Length + 2);
             await Measure("close", () => ChangeMode("hidden")); Capture("line");
             Check("line-shows-the-working-agent", ((SolidColorBrush)tint.Fill).Color == (Color)ColorConverter.ConvertFromString(AgentCatalog.Accent("codex")) && tint.Opacity == 1);
-            Check("resting-draws-no-frames", !ticking);
+            Check("resting-draws-no-frames", !ticking); Check("companion-rests-with-the-island", !hoverRows[0].Pet!.HasActiveClocks);
             await Measure("open", () => ChangeMode("hover"));
             await Measure("interrupted", () => { ChangeMode("hidden"); _ = Dispatcher.InvokeAsync(async () => { await Task.Delay(90); ChangeMode("workspace"); }); });
             Check("interrupted-morph-lands-exactly", shape.Rect == targetRect && mode == "workspace");
@@ -72,6 +73,7 @@ sealed partial class IslandWindow
             ChangeMode("workspace", false); UpdateLayout(); var empty = targetRect.Height; ChangeMode("hidden", false);
             var done = backend.Publish(new JsonObject { ["source"] = "claude", ["type"] = "success", ["title"] = "任务完成", ["message"] = "发布说明 · 已经整理好更新内容，并核对了每一处改动，可以直接查看", ["silent"] = true });
             noticeEvent = done; FillNotice(done); await Measure("notice", () => ChangeMode("notice")); Capture("notice");
+            Check("companion-joins-the-notice", noticePet is { IsVisible: true, HasActiveClocks: true });
             Check("notice-fits-two-lines", noticeText.ActualHeight <= 36 && targetRect.Height is > 60 and < 100);
             backend.Publish(new JsonObject { ["source"] = "system", ["sourceLabel"] = "微信", ["title"] = "示例联系人", ["message"] = "诊断示例", ["silent"] = true });
             for (var i = 0; i < 5; i++) backend.Publish(new JsonObject { ["source"] = i % 2 == 0 ? "codex" : "claude", ["type"] = i == 3 ? "error" : "success", ["title"] = i == 3 ? "任务中断" : "任务完成", ["message"] = "诊断示例 · 检查列表密度", ["silent"] = true });
@@ -120,7 +122,7 @@ sealed partial class IslandWindow
                 backend.Settings.Placement = new() { Mode = "free", X = 500, Y = 200 }; PositionWindow(); ChangeMode("hover", false);
             }
             backend.Settings.Placement = new(); PositionWindow(); ChangeMode("hidden"); await Settled(); await Task.Run(() => Win32.FreeMemory(false)); await Resources("resting", 5000); await Task.Run(() => Win32.FreeMemory(true)); await Resources("long-rest", 4000); await Measure("open-after-rest", () => ChangeMode("hover")); ChangeMode("hidden"); await Settled();
-            Check("resting-uses-no-cpu", !ticking && !companion.HasActiveClocks && !hoverRows.Concat(workspaceRows).Any(r => r.Breathing));
+            Check("resting-uses-no-cpu", !ticking && !companion.HasActiveClocks && !noticePet.HasActiveClocks && !compactPet.HasActiveClocks && !hoverRows.Concat(workspaceRows).Any(r => r.Breathing || r.Pet?.HasActiveClocks == true));
             Json.AtomicWrite(System.IO.Path.Combine(Diagnostics.OutputPath, "native-performance.json"), new { version = "0.13.0-native", software = RenderOptions.ProcessRenderMode.ToString(), renderTier = RenderCapability.Tier >> 16, motion, resources, placements, uiChecks = checks, state = backend.State });
             Close();
         }
