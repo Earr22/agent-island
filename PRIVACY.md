@@ -14,6 +14,10 @@ When a local Codex session directory is available, Agent Island reads lifecycle 
 
 For the quota display, the native application parses local Codex `token_count` records containing the primary and secondary rate-limit windows, usage, remaining percentage, reset time, and record timestamp. These fields are displayed locally and held in process memory. Session files are scanned for relevant records; reasoning records are not parsed or displayed. Agent Island does not upload session or quota data. The previous Electron version also displayed optional Credits, plan, and context-window fields; the native version currently does not.
 
+### Claude through a shared folder
+
+Off by default. When you install the `agent-island-bridge` plugin and choose its folder in the tray menu, the plugin writes to that folder, for each Claude Code session: its id, project folder name, status, the first 120 characters of the latest prompt and the first 160 of the latest answer, plus the account's 5-hour and weekly limits. Agent Island only reads these files. Anyone who can open the folder can read them, so do not choose a synced or public one. Session files older than two days are removed when a new session starts.
+
 ### Windows notifications
 
 Windows notification capture is disabled by default. If explicitly enabled, Agent Island can read visible notification fields supplied by the Windows notification API. Removing a captured notification from Windows Notification Center is a separate setting and is also disabled by default.

@@ -21,7 +21,10 @@ sealed class Backend : IDisposable
     readonly List<IslandEvent> history = new();
     Agent[] agents = Array.Empty<Agent>();
     TaskState codexState = new("idle", "空闲", "Codex 当前空闲", "当前没有活动任务");
-    Usage? usage;
+    Usage? usage, claudeUsage;
+    TaskState claudeState = new("idle", "空闲", "Claude 当前空闲", "当前没有活动任务");
+    bool claudeOpen;
+    ClaudeBridge? bridge;
     Process? notificationHelper;
     public string NotificationAccess { get; private set; } = "未启动";
     public readonly Settings Settings;
@@ -54,6 +57,7 @@ sealed class Backend : IDisposable
             return;
         }
         sessions.Start();
+        StartBridge();
         _ = Task.Run(async () =>
         {
             while (!stop.IsCancellationRequested)
@@ -64,6 +68,21 @@ sealed class Backend : IDisposable
         });
         if (!diagnostic && Settings.CaptureWindowsNotifications) StartNotifications();
     }
+    // Also called when the tray changes the folder; an empty one turns the bridge off.
+    public void StartBridge()
+    {
+        bridge?.Dispose(); bridge = null;
+        lock (gate) { claudeOpen = false; claudeUsage = null; }
+        if (Settings.ClaudeBridgeDirectory.Length > 0)
+        {
+            var next = bridge = new(Environment.ExpandEnvironmentVariables(Settings.ClaudeBridgeDirectory));
+            next.Changed += (state, u, open) => { lock (gate) { if (bridge != next) return; claudeState = state; claudeUsage = u; claudeOpen = open; } Changed?.Invoke(); };
+            next.Notified += e => { if (bridge == next) Publish(e); };
+            next.Start();
+        }
+        Changed?.Invoke();
+    }
+    static readonly string[] BridgeProcesses = { "Cage", "claude" };
     static readonly (string id, string label, string glyph, string[] processes, string[] focus)[] Definitions = {
         ("codex", "Codex", "CX", new[]{"codex", "ChatGPT"}, new[]{"ChatGPT", "codex"}),
         ("claude", "Claude", "CL", new[]{"claude"}, new[]{"WindowsTerminal", "powershell", "cmd"}),
@@ -96,6 +115,11 @@ sealed class Backend : IDisposable
             lock (gate)
             {
                 var connected=agents.Select(a => a with { TaskState = a.Id == "codex" ? hookStates.GetValueOrDefault(a.Id)?.Status=="waiting"?hookStates[a.Id]:codexState : hookStates.GetValueOrDefault(a.Id) ?? a.TaskState }).ToList();
+                if(claudeOpen)
+                {
+                    connected.RemoveAll(a=>a.Id=="claude");
+                    connected.Add(new("claude","Claude","CL",Array.Empty<int>(),BridgeProcesses,claudeState));
+                }
                 foreach(var state in hookStates.Where(x => x.Value.Status != "idle" && !connected.Any(a=>a.Id==x.Key)))
                 {
                     var d=Definitions.FirstOrDefault(d=>d.id==state.Key);
@@ -105,7 +129,7 @@ sealed class Backend : IDisposable
             }
         }
     }
-    public Usage[] Usage { get { lock (gate) return usage == null ? Array.Empty<Usage>() : new[] { usage }; } }
+    public Usage[] Usage { get { lock (gate) return new[] { usage, claudeUsage }.OfType<Usage>().ToArray(); } }
     public IslandEvent[] History { get { lock (gate) return history.ToArray(); } }
     public Decision[] Pending { get { lock (gate) return decisions.Values.Where(d => d.Status == "pending").ToArray(); } }
     public object State => new { name = "Agent Island", version = "0.12.2-native", listening = Api.Port!=0, address = $"http://127.0.0.1:{Api.Port}", activeAgents = Agents, agentUsage = Usage, windowsNotifications = new { access = NotificationAccess }, pendingDecisions = Pending, latestEvent = History.FirstOrDefault() };
@@ -124,7 +148,7 @@ sealed class Backend : IDisposable
             items.Add(new("agent:" + a.Id, $"{a.Label} · {a.TaskState.Label}", a.TaskState.Status == "idle" ? "当前无任务 · 点击返回应用" : a.TaskState.Message, a.TaskState.Label, a.Glyph, new(a.FocusProcessNames, a.ProcessIds)));
         foreach (var e in History.Where(e => !e.Context.Bool("presenceOnly")).DistinctBy(e => e.TaskId.Length > 0 ? e.TaskId : e.Id).Take(40))
         {
-            var target = new Target(e.Context.Bool("capturedFromWindows")?AppHints(e.SourceLabel):ProcessHints(e.Source), AppUserModelId: e.Context.Text("appUserModelId"), Url: e.Context.Text("url") is { Length: > 0 } u ? u : null);
+            var target = new Target(e.Context.Bool("capturedFromWindows")?AppHints(e.SourceLabel):e.Context.Bool("bridge")?BridgeProcesses:ProcessHints(e.Source), AppUserModelId: e.Context.Text("appUserModelId"), Url: e.Context.Text("url") is { Length: > 0 } u ? u : null);
             items.Add(new(e.Id, $"{e.SourceLabel} · {e.Title}", e.Message, e.Type == "decision" ? GetDecision(e.Id)?.Status=="pending"?"待决策":"已处理" : e.Type == "success" ? "已完成" : "通知", e.SourceGlyph, target, e.Id));
         }
         return items.ToArray();
@@ -135,7 +159,7 @@ sealed class Backend : IDisposable
         lock (gate)
         {
             history.Insert(0, e); if (history.Count > 120) history.RemoveRange(120, history.Count - 120);
-            if (e.Source != "system")
+            if (e.Source != "system" && !e.Context.Bool("bridge")) // The bridge reports state itself.
             {
                 var hook=e.Context.Text("hookEventName");
                 var status = e.Type is "working" or "progress" ? "working" : e.Type is "warning" or "decision" ? "waiting" : e.Type is "success" or "error" ? "idle" : "";
@@ -219,5 +243,5 @@ sealed class Backend : IDisposable
         notificationHelper.Start(); notificationHelper.BeginOutputReadLine(); notificationHelper.BeginErrorReadLine();
     }
     public void StopNotifications() { if (notificationHelper == null) return; try { if (!notificationHelper.HasExited) notificationHelper.Kill(true); } catch { } notificationHelper.Dispose(); notificationHelper = null; NotificationAccess = "未启动"; }
-    public void Dispose() { stop.Cancel(); Api.Dispose(); sessions.Dispose(); StopNotifications(); stop.Dispose(); }
+    public void Dispose() { stop.Cancel(); Api.Dispose(); sessions.Dispose(); bridge?.Dispose(); StopNotifications(); stop.Dispose(); }
 }

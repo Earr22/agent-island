@@ -160,6 +160,17 @@ For lifecycle hooks, copy [`integrations/codex.hooks.example.json`](integrations
 
 Merge the hooks from [`integrations/claude.settings.example.json`](integrations/claude.settings.example.json) into `~/.claude/settings.json` or a project `.claude/settings.json`. A `PermissionRequest` can wait for a decision in Agent Island and return the result to Claude Code.
 
+#### Claude in a VM, WSL or container
+
+There `127.0.0.1` is the guest, so the hooks above cannot reach the island. Install the bridge plugin in the guest instead and give it a folder both sides can open:
+
+```bash
+claude plugin marketplace add ./integrations/claude-code-bridge
+claude plugin install agent-island-bridge@agent-island --config bridgeDir=/path/to/shared/folder
+```
+
+Then choose the same folder from the tray menu, **共享文件夹中的 Claude**. The island shows running tasks, announces each finished one, and displays Claude's 5-hour and weekly limits next to Codex's. The limits follow Claude's own responses: they move while Claude works and read 已重置 (reset) once a window's reset time has passed. Permission requests are announced but answered in Claude.
+
 ### OpenCode and other agents
 
 Copy [`integrations/opencode-plugin.example.js`](integrations/opencode-plugin.example.js) to your OpenCode plugin directory. Any local tool that can make an HTTP request can use the same API; see [`scripts/agent-island.ps1`](scripts/agent-island.ps1) for a minimal client.

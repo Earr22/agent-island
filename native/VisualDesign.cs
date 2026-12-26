@@ -31,8 +31,13 @@ static class IslandMotion
 sealed class QuotaBadge : Border
 {
     readonly TextBlock[] values=new TextBlock[2];
+    readonly Grid single;
+    readonly StackPanel stacked=new(){VerticalAlignment=VerticalAlignment.Center};
+    readonly bool compact;
+    string shown="";
     public QuotaBadge(TextBlock value,bool compact=false)
     {
+        this.compact=compact;
         Width=compact?146:142;Height=compact?28:40;Background=Brushes.Transparent;BorderThickness=new(0);
         var grid=new Grid();grid.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});grid.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
         for(int i=0;i<2;i++)
@@ -42,13 +47,38 @@ sealed class QuotaBadge : Border
             values[i]=new TextBlock{Text="—",FontSize=compact?12:14,FontWeight=FontWeights.SemiBold,Foreground=IslandMotion.Color(i==0?"#DCE6FF":"#C7EBDD"),Margin=compact?new(5,0,0,0):new(0,2,0,0),VerticalAlignment=VerticalAlignment.Center};
             column.Children.Add(label);column.Children.Add(values[i]);Grid.SetColumn(column,i);grid.Children.Add(column);
         }
-        Child=grid;
+        Child=single=grid;
     }
-    public void Update(Usage? usage)
+    // One agent keeps the two-column badge; several share it as one line each.
+    public void Update(Usage[] usages)
+    {
+        if(usages.Length<2){if(Child!=single)Child=single;Update(usages.FirstOrDefault());return;}
+        if(Child!=stacked)Child=stacked;
+        var key=string.Join("|",usages.Select(u=>u.AgentId+":"+string.Join(",",u.Windows.Select(Remaining))));
+        if(shown==key)return;shown=key;stacked.Children.Clear();
+        foreach(var usage in usages.Take(2))
+        {
+            var line=new Grid();line.ColumnDefinitions.Add(new(){Width=new(22)});line.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});line.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
+            line.Children.Add(new TextBlock{Text=usage.AgentId=="claude"?"CL":"CX",FontSize=10,FontWeight=FontWeights.SemiBold,Foreground=IslandMotion.Color(usage.AgentId=="claude"?"#DEA174":"#89A9EF"),VerticalAlignment=VerticalAlignment.Center});
+            for(int i=0;i<2;i++)
+            {
+                var window=usage.Windows.FirstOrDefault(w=>w.Id==(i==0?"primary":"secondary"));
+                var cell=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+                cell.Children.Add(new TextBlock{Text=i==0?"5h":"周",FontSize=10,Foreground=IslandMotion.Color("#A6B2C5"),VerticalAlignment=VerticalAlignment.Center});
+                cell.Children.Add(new TextBlock{Text=window==null?"—":Remaining(window),FontSize=compact?10:12,FontWeight=FontWeights.SemiBold,Foreground=IslandMotion.Color(i==0?"#DCE6FF":"#C7EBDD"),Margin=new(4,0,0,0),VerticalAlignment=VerticalAlignment.Center});
+                Grid.SetColumn(cell,i+1);line.Children.Add(cell);
+            }
+            // Two lines share the compact badge's 28 px, less than the font's own line height allows.
+            if(compact)foreach(var text in line.Children.OfType<TextBlock>().Concat(line.Children.OfType<StackPanel>().SelectMany(c=>c.Children.OfType<TextBlock>()))){text.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;text.LineHeight=14;}
+            stacked.Children.Add(line);
+        }
+    }
+    static string Remaining(QuotaWindow w)=>w.Reset?"已重置":$"{w.RemainingPercent:0.#}%";
+    void Update(Usage? usage)
     {
         var primary=usage?.Windows.FirstOrDefault(w=>w.Id=="primary")??usage?.Windows.FirstOrDefault();
         var secondary=usage?.Windows.FirstOrDefault(w=>w!=primary);
-        values[0].Text=primary==null?"—":$"{primary.RemainingPercent:0.#}%";values[1].Text=secondary==null?"—":$"{secondary.RemainingPercent:0.#}%";
+        values[0].Text=primary==null?"—":Remaining(primary);values[1].Text=secondary==null?"—":Remaining(secondary);
     }
 }
 

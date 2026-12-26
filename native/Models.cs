@@ -46,17 +46,18 @@ sealed class Settings
     public int Port { get; set; } = 17321;
     public int EdgeOffset { get; set; } = 4;
     public Placement Placement { get; set; } = new();
+    // Folder the agent-island-bridge mod writes to, as Windows sees it. Empty: off.
+    public string ClaudeBridgeDirectory { get; set; } = "";
     // Preserve legacy fields when saving settings shared with the rollback build.
     [System.Text.Json.Serialization.JsonExtensionData]
     public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
-sealed record QuotaWindow(string Id, double UsedPercent, double RemainingPercent, double? WindowMinutes, double? ResetsAt);
-sealed record Usage(string AgentId, string Label, bool Available, QuotaWindow[] Windows, string UpdatedAt)
+sealed record QuotaWindow(string Id, double UsedPercent, double RemainingPercent, double? WindowMinutes, double? ResetsAt, bool Reset = false);
+sealed record Usage(string AgentId, string Label, bool Available, QuotaWindow[] Windows, string UpdatedAt, string Source = "codex-session-log")
 {
     public double? UsedPercent => Windows.FirstOrDefault()?.UsedPercent;
     public double? RemainingPercent => Windows.FirstOrDefault()?.RemainingPercent;
-    public string Source => "codex-session-log";
 }
 
 sealed record TaskState(string Status, string Label, string Title, string Message, string TaskId = "", string SessionId = "", int ActiveCount = 0);

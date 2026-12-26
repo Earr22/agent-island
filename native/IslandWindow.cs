@@ -464,10 +464,10 @@ sealed partial class IslandWindow : Window
         var agents=backend.Agents; var working=agents.Where(a=>a.TaskState.Status=="working").Sum(a=>Math.Max(1,a.TaskState.ActiveCount)); var waiting=Math.Max(backend.Pending.Length,agents.Count(a=>a.TaskState.Status=="waiting"));
         hoverLabel.Text=notice!=null&&DateTime.UtcNow<noticeUntil?notice.SourceLabel+" · "+notice.Title:waiting>0?$"{waiting} 项等待决定":working>0?$"{working} 个任务运行中":$"{agents.Length} Agents · 空闲";
         UpdateCompactLabel();
-        var usage=backend.Usage.FirstOrDefault();
+        var usages=backend.Usage;var usage=usages.FirstOrDefault();
         var quota=usage==null?"额度等待同步":string.Join(" · ",usage.Windows.Select(w=>$"{(w.WindowMinutes<=360 || (w.WindowMinutes==null && w.Id=="primary")?"5h":"周")} {w.RemainingPercent:0.#}%"));
-        hoverUsage.Text=quota; workspaceUsage.Text=quota;hoverQuota.Update(usage);workspaceQuota.Update(usage);
-        var tooltip=usage==null?"尚无账户额度记录":$"来源：Codex 本地额度记录\n更新时间：{DateTimeOffset.Parse(usage.UpdatedAt).ToLocalTime():MM-dd HH:mm:ss}\n"+string.Join("\n",usage.Windows.Select(w=>$"{(w.Id=="primary"?"5h":"周")} 重置：{(w.ResetsAt==null?"未知":DateTimeOffset.FromUnixTimeSeconds((long)w.ResetsAt.Value).ToLocalTime().ToString("MM-dd HH:mm"))}"))+"\n没有新账户记录时保留最后值，不估算额度。";
+        hoverUsage.Text=quota; workspaceUsage.Text=quota;hoverQuota.Update(usages);workspaceQuota.Update(usages);
+        var tooltip=usage==null?"尚无账户额度记录":string.Join("\n\n",usages.Select(u=>$"来源：{(u.AgentId=="claude"?"Claude 最近一次响应":"Codex 本地额度记录")}\n更新时间：{DateTimeOffset.Parse(u.UpdatedAt).ToLocalTime():MM-dd HH:mm:ss}\n"+string.Join("\n",u.Windows.Select(w=>$"{(w.Id=="primary"?"5h":"周")} 重置：{(w.ResetsAt==null?"未知":DateTimeOffset.FromUnixTimeSeconds((long)w.ResetsAt.Value).ToLocalTime().ToString("MM-dd HH:mm"))}"))))+"\n没有新账户记录时保留最后值，不估算额度。";
         hoverQuota.ToolTip=tooltip; workspaceQuota.ToolTip=tooltip;
         var badgeKey=string.Join("|",agents.Select(a=>a.Id+":"+a.TaskState.Status));
         if(signatures.GetValueOrDefault("agent-badges")!=badgeKey)
@@ -591,6 +591,17 @@ sealed partial class IslandWindow : Window
         Item("剪贴板历史（仅内存）",()=>{backend.Settings.ClipboardHistory=!backend.Settings.ClipboardHistory;if(backend.Settings.ClipboardHistory)Win32.AddClipboardFormatListener(hwnd);else{Win32.RemoveClipboardFormatListener(hwnd);clipboard.Clear();}backend.SaveSettings();RebuildTray();},backend.Settings.ClipboardHistory);
         Item("集中 Windows 通知",()=>{backend.Settings.CaptureWindowsNotifications=!backend.Settings.CaptureWindowsNotifications;if(backend.Settings.CaptureWindowsNotifications)backend.StartNotifications();else backend.StopNotifications();backend.SaveSettings();RebuildTray();},backend.Settings.CaptureWindowsNotifications);
         Item("捕获后从通知中心移除",()=>{backend.Settings.DismissCapturedNotifications=!backend.Settings.DismissCapturedNotifications;backend.StopNotifications();if(backend.Settings.CaptureWindowsNotifications)backend.StartNotifications();backend.SaveSettings();RebuildTray();},backend.Settings.DismissCapturedNotifications);
+        Item("共享文件夹中的 Claude",()=>
+        {
+            if(backend.Settings.ClaudeBridgeDirectory.Length>0)backend.Settings.ClaudeBridgeDirectory="";
+            else
+            {
+                using var dialog=new Forms.FolderBrowserDialog{Description="选择 agent-island-bridge 写入的共享文件夹",UseDescriptionForTitle=true};
+                if(dialog.ShowDialog()!=Forms.DialogResult.OK)return;
+                backend.Settings.ClaudeBridgeDirectory=dialog.SelectedPath;
+            }
+            backend.StartBridge();backend.SaveSettings();RebuildTray();
+        },backend.Settings.ClaudeBridgeDirectory.Length>0);
         Item("打开专注助手设置",()=>Process.Start(new ProcessStartInfo("ms-settings:quiethours"){UseShellExecute=true}));
         Item("开机启动原生版",()=>{backend.Settings.StartWithWindows=!backend.Settings.StartWithWindows;using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");if(backend.Settings.StartWithWindows)key.SetValue("Agent Island",'"'+Environment.ProcessPath+'"');else key.DeleteValue("Agent Island",false);backend.SaveSettings();RebuildTray();},backend.Settings.StartWithWindows);
         menu.Items.Add(new Forms.ToolStripSeparator()); Item("退出",Close); var old=tray.ContextMenuStrip;tray.ContextMenuStrip=menu;old?.Dispose();
@@ -696,6 +707,14 @@ sealed partial class IslandWindow : Window
             var exStyle=Win32.GetWindowLong(hwnd,-20);uiChecks.Add(new{name="tool-window-not-taskbar",passed=(exStyle&0x80)!=0&&(exStyle&0x40000)==0});
             uiChecks.Add(new{name="readable-system-font",passed=FontFamily.Source.Contains("Microsoft YaHei UI")&&tabs.All(t=>t.FontSize>=11)});
             uiChecks.Add(new{name="quota-without-box",passed=hoverQuota.BorderThickness==new Thickness(0)});
+            var both=backend.Usage.Append(new Usage("claude","Claude",true,new[]{new QuotaWindow("primary",0,100,300,null),new QuotaWindow("secondary",9.5,90.5,10080,null,true)},Json.Now,"claude-bridge")).ToArray();
+            foreach(var (displayMode,badge) in new[]{("hover",hoverQuota),("workspace",workspaceQuota)})
+            {
+                ChangeMode(displayMode,false);badge.Update(both);UpdateLayout();
+                var lines=((StackPanel)badge.Child).Children.OfType<Grid>().ToArray();
+                uiChecks.Add(new{name=displayMode+"-two-quotas-fit",passed=lines.Length==2&&lines.Sum(l=>l.ActualHeight)<=badge.Height&&lines.All(l=>l.Children.OfType<StackPanel>().All(c=>c.Children.OfType<TextBlock>().Sum(t=>t.ActualWidth+t.Margin.Left)<=c.ActualWidth+.5))});
+                Capture("native-"+displayMode+"-two-quotas");badge.Update(backend.Usage);
+            }
             var resources=new List<object>();
             async Task ResourceSample(string label,bool effects,string displayMode)
             {

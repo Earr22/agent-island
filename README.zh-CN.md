@@ -59,6 +59,7 @@ Codex 生命周期记录用于区分“正在工作”和“进程开着但空�
 | --- | --- | --- |
 | Codex Desktop | 工作/空闲状态、可见任务正文、5 小时与每周额度 | 本机会话监控；可选生命周期 Hook |
 | Claude Code | Hook 工作事件和权限决策 | 配置 Claude Code Hook |
+| 虚拟机、WSL 或容器中的 Claude | 工作状态、任务结束提醒、5 小时与每周额度 | 安装[桥接插件](README.md#claude-in-a-vm-wsl-or-container)，托盘选择同一共享文件夹 |
 | OpenCode | 示例插件发送的事件 | 安装示例插件 |
 | Cursor / 其他本地 Agent | REST 事件与匹配应用跳转 | 通过集成或脚本发送事件 |
 

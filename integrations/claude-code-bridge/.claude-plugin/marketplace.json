@@ -1,0 +1,8 @@
+{
+  "name": "agent-island",
+  "owner": { "name": "Earr22" },
+  "description": "Agent Island integrations",
+  "plugins": [
+    { "name": "agent-island-bridge", "source": "./", "description": "Task state and plan limits for Agent Island, through a shared folder" }
+  ]
+}

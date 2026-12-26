@@ -1,0 +1,19 @@
+{
+  "name": "agent-island-bridge",
+  "version": "0.1.0",
+  "description": "Writes Claude Code task state and plan limits to a shared folder that Agent Island reads on Windows. For Claude running in a VM, WSL or container that cannot reach the island's loopback API.",
+  "license": "MIT",
+  "repository": "https://github.com/Earr22/agent-island",
+  "userConfig": {
+    "bridgeDir": {
+      "type": "string",
+      "title": "Bridge folder",
+      "description": "Absolute path, as this machine sees it, of a folder Windows can read too. Set the same folder in Agent Island. Empty turns the bridge off.",
+      "required": false
+    }
+  },
+  "author": {
+    "name": "Earr22"
+  },
+  "displayName": "Agent Island Bridge"
+}

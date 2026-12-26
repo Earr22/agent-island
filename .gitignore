@@ -9,3 +9,4 @@ native/bin/
 native/obj/
 build/icon-source.png
 build/companion.png
+.bridge/
