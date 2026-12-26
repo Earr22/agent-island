@@ -32,11 +32,11 @@ sealed partial class IslandWindow : Window
     readonly RectangleGeometry shape = new(), clip = new();
     readonly Path[] shadow;
     readonly Path body, tint;
-    readonly Rectangle glow = new() { Width = 260, Height = 130, IsHitTestVisible = false };
+    readonly Rectangle glow = new() { Width = 190, Height = 170, IsHitTestVisible = false };
     readonly Border hotZone = new() { Background = Paint.Brush("#01000000") };
     readonly View compact, hover, notice, workspace;
     readonly View[] views;
-    readonly Spring x = new(), y = new(), width = new(56), height = new(4), radius = new(2), rest = new(1);
+    readonly Spring x = new(), y = new(), width = new(56), height = new(4), radius = new(2), light = new(30), rest = new(1);
     readonly Spring[] outline;
     readonly DispatcherTimer leave = new(), settle = new(), foregroundChanged = new() { Interval = TimeSpan.FromMilliseconds(350) };
     readonly Tray? tray;
@@ -72,7 +72,7 @@ sealed partial class IslandWindow : Window
         views = new[] { compact, hover, notice, workspace };
         foreach (var view in views) { view.Root.Opacity = 0; view.Root.IsHitTestVisible = false; view.Root.RenderTransform = view.Move; stage.Children.Add(view.Root); }
         foreach (var element in shadow.Prepend<UIElement>(hotZone).Concat(new UIElement[] { body, tint, stage })) canvas.Children.Add(element);
-        Content = canvas; outline = new[] { x, y, width, height, radius };
+        Content = canvas; outline = new[] { x, y, width, height, radius, light };
 
         foreach (var surface in new UIElement[] { compact.Root, hover.Root, notice.Root, dragGrip })
         {
@@ -82,7 +82,7 @@ sealed partial class IslandWindow : Window
         MouseEnter += (_, _) => leave.Stop(); MouseLeave += (_, _) => RestSoon(320);
         Deactivated += (_, _) => { if (mode == "workspace" && !diagnostic && dragStart == null && snapPrompt == null) ChangeMode(RestMode); };
         KeyDown += (_, e) => { if (e.Key == Key.Escape && mode == "workspace") ChangeMode(RestMode); };
-        leave.Tick += (_, _) => { leave.Stop(); Rest(); };
+        leave.Tick += (_, _) => { leave.Stop(); Rest(); }; glance.Tick += (_, _) => Glance();
         // Drop garbage soon after closing. Hand the pages back after a minute of rest, so that
         // opening again right away never waits for them.
         settle.Tick += (_, _) =>
@@ -105,7 +105,7 @@ sealed partial class IslandWindow : Window
         };
         Closed += (_, _) =>
         {
-            if (snapPopup != null) snapPopup.IsOpen = false; StopTicking(); leave.Stop(); settle.Stop(); foregroundChanged.Stop();
+            if (snapPopup != null) snapPopup.IsOpen = false; StopTicking(); leave.Stop(); settle.Stop(); glance.Stop(); foregroundChanged.Stop();
             if (foregroundHook != IntPtr.Zero) Win32.UnhookWinEvent(foregroundHook); tray?.Dispose(); backend.Dispose();
         };
         if (!diagnostic) tray = new(System.IO.Path.Combine(AppContext.BaseDirectory, "tray-icon.ico"), "Agent Island", () => { hiddenByUser = false; if (!IsVisible) Show(); ChangeMode(mode == "workspace" ? RestMode : "workspace"); }, TrayItems);
@@ -157,12 +157,14 @@ sealed partial class IslandWindow : Window
     {
         if (dragStart != null) return;
         var same = mode == next; mode = next; leave.Stop(); settle.Stop();
-        if (!same && next is not ("hidden" or "compact")) UpdateViews();
+        if (!same && next != "hidden") UpdateViews();
+        if (next is "hover" or "workspace") { if (!glance.IsEnabled) { Glance(); glance.Start(); } } else glance.Stop();
         var size = SizeOf(next); targetRect = RectangleFor(size.Width, size.Height, next == "hidden");
         if (!diagnostic && backend.Settings.Placement.Mode == "free") KeepOnScreen();
         x.Target = targetRect.X; y.Target = targetRect.Y; width.Target = size.Width; height.Target = size.Height;
         radius.Target = next switch { "hidden" => 2, "compact" => Math.Min(size.Width, size.Height) / 2, _ => 24 };
         rest.Target = next == "hidden" ? 1 : 0;
+        light.Target = next == "workspace" ? 14 + workspaceStand.ActualHeight / 2 : size.Height / 2; // behind the companion
         // Opening has a little life in it; closing simply settles.
         foreach (var spring in outline) { spring.Stiffness = next is "hidden" or "compact" ? 420 : 330; spring.Damping = next is "hidden" or "compact" ? 41 : 29; }
         foreach (var view in views)
@@ -177,7 +179,7 @@ sealed partial class IslandWindow : Window
             view.Opacity.Stiffness = on ? 300 : 900; view.Opacity.Damping = on ? 34 : 60;
         }
         PlaceHotZone(); UpdateLife();
-        if (next == "hover" && !same && animate) (hoverRows.FirstOrDefault()?.Pet ?? companion).Peek(); // a sleeping companion opens its eyes for a moment
+        if (next == "hover" && !same && animate) hoverStand.Pet.Peek(); // a sleeping companion opens its eyes for a moment
         if (animate && SystemParameters.ClientAreaAnimation) StartTicking(); else SnapMotion();
         if (next == "workspace" && !same && activate && !diagnostic) { Activate(); Focus(); }
         if (next == "hidden" && !diagnostic) { settle.Interval = TimeSpan.FromSeconds(2.5); settle.Start(); }
@@ -221,7 +223,7 @@ sealed partial class IslandWindow : Window
             view.Root.Visibility = shown < .004 && view.Opacity.Target == 0 ? Visibility.Hidden : Visibility.Visible;
         }
         foreach (var row in hoverRows.Concat(workspaceRows)) row.Shown = Math.Clamp((row.OnHover ? hover : workspace).Opacity.Value, 0, 1);
-        Canvas.SetLeft(glow, rect.X - 90); Canvas.SetTop(glow, rect.Y - 65);
+        Canvas.SetLeft(glow, rect.X + Stand.Width0 / 2 - glow.Width / 2); Canvas.SetTop(glow, rect.Y + light.Value - glow.Height / 2);
     }
 
     // --- place on the screen -----------------------------------------------------------
@@ -272,6 +274,9 @@ sealed partial class IslandWindow : Window
         yield return ("集中 Windows 通知", s.CaptureWindowsNotifications, () => { s.CaptureWindowsNotifications = !s.CaptureWindowsNotifications; if (s.CaptureWindowsNotifications) backend.StartNotifications(); else backend.StopNotifications(); backend.SaveSettings(); });
         yield return ("显示后从通知中心移除", s.DismissCapturedNotifications, () => { s.DismissCapturedNotifications = !s.DismissCapturedNotifications; backend.SaveSettings(); });
         yield return ("打开专注助手设置", false, () => Process.Start(new ProcessStartInfo("ms-settings:quiethours") { UseShellExecute = true }));
+        yield return (null, false, null);
+        yield return ("额度快用完和恢复时提醒", s.WarnLowLimits, () => { s.WarnLowLimits = !s.WarnLowLimits; backend.SaveSettings(); });
+        yield return ("内存快用完时提醒", s.WarnLowMemory, () => { s.WarnLowMemory = !s.WarnLowMemory; backend.SaveSettings(); });
         yield return (null, false, null);
         yield return ("共享文件夹中的 Claude", s.ClaudeBridgeDirectory.Length > 0, () =>
         {

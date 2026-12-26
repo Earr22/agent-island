@@ -52,29 +52,40 @@ sealed partial class IslandWindow
             await Measure("open-first", () => ChangeMode("hover")); Capture("hover-two");
             Check("hover-lists-running-agents", hoverRows.Select(r => r.Agent!.Id).SequenceEqual(new[] { "codex", "claude" }));
             Check("working-agent-breathes-while-seen", hoverRows[0].Breathing && !hoverRows[1].Breathing);
-            Check("companion-stands-by-the-first-agent", hoverRows[0].Pet is { IsVisible: true, HasActiveClocks: true } && hoverRows[1].Pet == null && hoverRows[0].Pet!.TranslatePoint(new(28, 0), hover.Root).X <= hoverRows[0].Limits.TranslatePoint(new(), hover.Root).X);
+            Check("companion-has-its-own-place", hoverStand.Pet is { IsVisible: true, HasActiveClocks: true } && hoverStand.Pet.TranslatePoint(new(28, 0), hover.Root).X <= hoverRows[0].TranslatePoint(new(), hover.Root).X && hoverStand.Pet.TranslatePoint(new(), hover.Root).X >= 8);
             Check("hover-shows-both-limits", hoverRows.All(r => r.HasLimits && r.Reading.Five.EndsWith('%') && r.Reading.Week.EndsWith('%')));
-            Check("limits-stay-inside-the-row", hoverRows.All(r => r.Limits.TranslatePoint(new(r.Limits.ActualWidth, 0), hover.Root).X <= CardWidth - 15));
+            Check("limits-stay-inside-the-row", hoverRows.All(r => r.Limits.TranslatePoint(new(r.Limits.ActualWidth, 0), hover.Root).X <= CardWidth - 19));
+            Check("computer-line-is-complete", hoverMachine.Text == "内存剩 1.6 GB|占用 Edge 3.2 · 微信 1.1 GB" && hoverMachine.Complete);
+            hoverMachine.Show(new Machine(.8, 16, 8, 18, false)); UpdateLayout(); Check("battery-shows-when-unplugged", hoverMachine.Text.EndsWith("电量 18%") && hoverMachine.Complete);
+            var began = DateTime.UtcNow.AddMinutes(-12.5); TaskLine Line(int n, string status = "working", bool known = true) => new("t" + n, "项目" + n, "第 " + n + " 项任务的说明文字，长到需要省略才放得下", status, known ? began.AddMinutes(n) : null);
+            Running("claude"); backend.Pretend(Line(1)); ChangeMode("hover"); await Settled(); Capture("hover-task"); Check("single-task-shows-its-time", hoverRows[0].TimeText == "11 分钟" && hoverRows[0].TaskLabels.Length == 0);
+            backend.Pretend(Line(1, "waiting"), Line(2), Line(3, known: false)); await Settled(); ChangeMode("hover"); await Settled(); Capture("hover-tasks");
+            Check("parallel-tasks-get-a-line-each", hoverRows[0].TaskLabels.SequenceEqual(new[] { "项目1|等你处理", "项目2|10 分钟", "项目3|" }) && hoverStand.Pet.HasActiveClocks);
+            ChangeMode("workspace"); await Settled(); Capture("workspace-tasks"); Check("tasks-and-list-fit-the-panel", workspaceRows[0].TaskLabels.Length == 3 && workspace.Root.DesiredSize.Height <= CanvasHeight - 2 * EdgeGap + .5);
+            Running("claude", "codex", "gemini", "workbuddy"); backend.Pretend(Enumerable.Range(1, 9).Select(n => Line(n)).ToArray()); await Settled(); ChangeMode("hover"); await Settled(); Capture("hover-many"); Check("many-tasks-are-summed-up", hoverRows.Single(r => r.Agent!.Id == "claude").TaskLabels.Length == 5 && targetRect.Bottom <= CanvasHeight - EdgeGap + .5);
+            ChangeMode("workspace"); await Settled(); Capture("workspace-many"); Check("many-tasks-still-fit-the-panel", workspace.Root.DesiredSize.Height <= CanvasHeight - 2 * EdgeGap + .5);
+            backend.Pretend(); Running("codex", "claude"); ChangeMode("hover"); await Settled();
             Check("every-agent-has-its-own-icon", AgentCatalog.Kinds.Select(k => AgentIcons.Get(k.Id)).Append(AgentIcons.Get("system")).Append(AgentIcons.Get("anything")).Distinct().Count() == AgentCatalog.Kinds.Length + 2);
             await Measure("close", () => ChangeMode("hidden")); Capture("line");
             Check("line-shows-the-working-agent", ((SolidColorBrush)tint.Fill).Color == (Color)ColorConverter.ConvertFromString(AgentCatalog.Accent("codex")) && tint.Opacity == 1);
-            Check("resting-draws-no-frames", !ticking); Check("companion-rests-with-the-island", !hoverRows[0].Pet!.HasActiveClocks);
+            Check("resting-draws-no-frames", !ticking); Check("companion-rests-with-the-island", !hoverStand.Pet.HasActiveClocks);
             await Measure("open", () => ChangeMode("hover"));
             await Measure("interrupted", () => { ChangeMode("hidden"); _ = Dispatcher.InvokeAsync(async () => { await Task.Delay(90); ChangeMode("workspace"); }); });
             Check("interrupted-morph-lands-exactly", shape.Rect == targetRect && mode == "workspace");
             Running("claude"); ChangeMode("hover"); await Settled(); Capture("hover-one");
-            Check("closed-agent-disappears", hoverRows.Count == 1 && hoverRows[0].Agent!.Id == "claude" && targetRect.Height < 80);
+            Check("closed-agent-disappears", hoverRows.Count == 1 && hoverRows[0].Agent!.Id == "claude" && targetRect.Height < 100);
             Running("claude", "codex", "gemini", "workbuddy"); ChangeMode("hover"); await Settled(); Capture("hover-four");
             Check("agent-without-limits-says-so", hoverRows.Count == 4 && hoverRows.Where(r => r.Agent!.Id is "gemini" or "workbuddy").All(r => !r.HasLimits));
-            Running(); ChangeMode("hover"); await Settled(); Capture("hover-none"); Check("empty-card-has-the-companion", hoverRows.Count == 0 && resting.IsVisible && companion.HasActiveClocks);
-            ChangeMode("compact"); await Settled(); Capture("compact-none"); Check("companion-rests-when-not-shown", !companion.HasActiveClocks);
+            Running(); ChangeMode("hover"); await Settled(); Capture("hover-none"); Check("empty-card-has-the-companion", hoverRows.Count == 0 && hoverStand.Pet is { IsVisible: true, HasActiveClocks: true });
+            ChangeMode("compact"); await Settled(); Capture("compact-none"); Check("companion-rests-when-not-shown", !hoverStand.Pet.HasActiveClocks);
             Running("codex", "claude"); ChangeMode("compact"); await Settled(); Capture("compact");
 
             ChangeMode("workspace", false); UpdateLayout(); var empty = targetRect.Height; ChangeMode("hidden", false);
-            var done = backend.Publish(new JsonObject { ["source"] = "claude", ["type"] = "success", ["title"] = "任务完成", ["message"] = "发布说明 · 已经整理好更新内容，并核对了每一处改动，可以直接查看", ["silent"] = true });
+            var done = backend.Publish(new JsonObject { ["source"] = "claude", ["type"] = "success", ["title"] = "任务完成", ["message"] = "发布说明 · 已经整理好更新内容，并核对了每一处改动，可以直接查看", ["silent"] = true, ["context"] = new JsonObject { ["seconds"] = 303.9 } });
             noticeEvent = done; FillNotice(done); await Measure("notice", () => ChangeMode("notice")); Capture("notice");
-            Check("companion-joins-the-notice", noticePet is { IsVisible: true, HasActiveClocks: true });
+            Check("notice-tells-how-long-it-took", noticeTitle.Text == "Claude · 任务完成 · 用时 5 分钟"); Check("companion-joins-the-notice", noticePet is { IsVisible: true, HasActiveClocks: true });
             Check("notice-fits-two-lines", noticeText.ActualHeight <= 36 && targetRect.Height is > 60 and < 100);
+            var short0 = backend.Publish(new JsonObject { ["source"] = "system", ["sourceLabel"] = "电脑", ["type"] = "warning", ["title"] = "内存快用完了", ["message"] = "还剩 0.4 GB，占用最多：Edge 3.2 GB、微信 1.1 GB", ["silent"] = true, ["context"] = new JsonObject { ["icon"] = "memory" } }); noticeEvent = short0; ChangeMode("hidden", false); FillNotice(short0); ChangeMode("notice", false); await Settled(); Capture("notice-memory"); backend.DeleteEvent(short0.Id); ChangeMode("hidden", false);
             backend.Publish(new JsonObject { ["source"] = "system", ["sourceLabel"] = "微信", ["title"] = "示例联系人", ["message"] = "诊断示例", ["silent"] = true });
             for (var i = 0; i < 5; i++) backend.Publish(new JsonObject { ["source"] = i % 2 == 0 ? "codex" : "claude", ["type"] = i == 3 ? "error" : "success", ["title"] = i == 3 ? "任务中断" : "任务完成", ["message"] = "诊断示例 · 检查列表密度", ["silent"] = true });
             await Measure("workspace", () => ChangeMode("workspace")); Capture("workspace");
@@ -95,7 +106,7 @@ sealed partial class IslandWindow
                 backend.Settings.Placement = new() { Mode = edge }; PositionWindow(); ChangeMode("workspace", false); UpdateLayout();
                 var r = targetRect; var bounds = ScreenRect();
                 placements.Add(new { edge, visibleInsideCanvas = r.Left >= 0 && r.Top >= 0 && r.Right <= CanvasWidth && r.Bottom <= CanvasHeight, visibleInsideScreen = Left + r.Left >= bounds.Left && Top + r.Top >= bounds.Top && Left + r.Right <= bounds.Right && Top + r.Bottom <= bounds.Bottom });
-                if (edge == "left") { ChangeMode("compact", false); Capture("compact-side"); }
+                if (edge == "left") { ChangeMode("compact", false); Capture("compact-side"); Check("side-capsule-holds-the-companion-and-icons", compactLine.Children.Count == 3 && targetRect.Height > 80); }
             }
             foreach (var displayMode in new[] { "compact", "hover" })
             {
@@ -122,7 +133,7 @@ sealed partial class IslandWindow
                 backend.Settings.Placement = new() { Mode = "free", X = 500, Y = 200 }; PositionWindow(); ChangeMode("hover", false);
             }
             backend.Settings.Placement = new(); PositionWindow(); ChangeMode("hidden"); await Settled(); await Task.Run(() => Win32.FreeMemory(false)); await Resources("resting", 5000); await Task.Run(() => Win32.FreeMemory(true)); await Resources("long-rest", 4000); await Measure("open-after-rest", () => ChangeMode("hover")); ChangeMode("hidden"); await Settled();
-            Check("resting-uses-no-cpu", !ticking && !companion.HasActiveClocks && !noticePet.HasActiveClocks && !compactPet.HasActiveClocks && !hoverRows.Concat(workspaceRows).Any(r => r.Breathing || r.Pet?.HasActiveClocks == true));
+            Check("resting-uses-no-cpu", !ticking && !glance.IsEnabled && !hoverStand.Pet.HasActiveClocks && !workspaceStand.Pet.HasActiveClocks && !noticePet.HasActiveClocks && !compactPet.HasActiveClocks && !hoverRows.Concat(workspaceRows).Any(r => r.Breathing));
             Json.AtomicWrite(System.IO.Path.Combine(Diagnostics.OutputPath, "native-performance.json"), new { version = "0.13.0-native", software = RenderOptions.ProcessRenderMode.ToString(), renderTier = RenderCapability.Tier >> 16, motion, resources, placements, uiChecks = checks, state = backend.State });
             Close();
         }

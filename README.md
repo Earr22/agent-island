@@ -28,13 +28,13 @@ Already have the .NET 8 Desktop Runtime (x64)? The [smaller framework-dependent 
 
 ### Only the agents that are running now
 
-Each running agent gets one line with its own icon: what it is doing, and what is left of its 5-hour and weekly limits. Close the agent and its line goes away. Whoever needs you comes first, then whoever is working. Values come from each agent's own records, never from an estimate; an agent that keeps none locally says so.
+Each running agent gets one line with its own icon: what it is doing, and what is left of its 5-hour and weekly limits. Close the agent and its line goes away. Whoever needs you comes first, then whoever is working. When Claude (through the bridge plugin) or Codex has several tasks at once, each gets its own line with how long it has been running and which one is waiting for you. Values come from each agent's own records, never from an estimate; an agent that keeps none locally says so.
 
-![Two running agents with their icons, state and remaining limits](docs/images/quota.png)
+![Running agents, a line for each parallel task, remaining limits and free memory](docs/images/quota.png)
 
 ### Know the moment a task is done
 
-A notice slides out with the agent's icon and the first words of the result. Click it to jump to that agent's window; this does not guarantee the exact terminal tab.
+The pixel companion slides out holding the agent's icon, with the first words of the result; for Claude through the bridge plugin it also says how long the task took. Click it to jump to that agent's window; this does not guarantee the exact terminal tab.
 
 ![A finished-task notice from Claude](docs/images/notice.png)
 
@@ -50,11 +50,18 @@ The panel adds when each limit starts over and keeps recent notices. Click one t
 
 ![The open panel with limits, reset times and recent notices](docs/images/work.png)
 
+### Told without asking
+
+- Once when a limit is down to 10%, with the time it starts over, and again when it is back.
+- When memory is about to run out, with the programs that hold the most; click to open Task Manager. The open card also shows free memory, and the battery while unplugged.
+
+Both are on by default and can be switched off in the tray menu.
+
 ### Light enough to forget
 
 Measured on one Windows 10 PC with a 143 Hz display: about 20 MB of private memory at rest, against 226 MB for v0.12.2 with its notification helper, and animation at the display's own refresh rate. At rest the window draws nothing. The line's colour carries the state: the agent's colour while it works, amber when it needs you, grey when idle.
 
-- A pixel companion stands by the first agent: it hops while work runs, claps when you are needed, and naps when idle. It moves only while you can see it.
+- A pixel companion has its own place on the card and acts out the first agent: it hops while work runs, claps when you are needed, and naps when idle. It moves only while you can see it.
 - Top, bottom, left, right, or free placement, with edge snapping. Drag the open card anywhere, or the panel by its top grip.
 - Optional Windows notification capture, off by default, read inside the app without a helper process.
 - Steps aside for full-screen apps; notices still appear.

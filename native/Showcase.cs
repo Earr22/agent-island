@@ -27,7 +27,6 @@ sealed partial class IslandWindow
                 throw new InvalidOperationException("Showcase must run with isolated, offline diagnostics.");
             var framesPath=Path.Combine(Diagnostics.OutputPath,"frames");
             Directory.CreateDirectory(framesPath);
-            backend.Publish(new JsonObject{["source"]="codex",["type"]="success",["title"]="任务完成",["message"]="演示提醒 · 测试用例已整理",["silent"]=true});
             UpdateViews();ChangeMode("compact",false);
             int frame=0;
             async Task Scene(string titleZh,string titleEn,string subtitleZh,string subtitleEn,double duration,Action action,string? screenshot=null)
@@ -46,17 +45,18 @@ sealed partial class IslandWindow
             await Scene("让 AI 工作状态一直看得见", "Your AI work, always in sight.",
                 "Windows 灵动岛，悬停即可展开。", "A compact Dynamic Island for Windows. Hover to see more.",2,()=>{},"compact");
             await Scene("只显示正在运行的 Agent", "Only the agents running right now.",
-                "谁在工作、在做什么、还剩多少额度，一眼看完。", "Who is working, on what, and what is left of each limit.",3,()=>ChangeMode("hover"),"quota");
+                "谁在工作、在做什么、还剩多少额度，一眼看完。", "Who is working, on what, and what is left of each limit.",3,()=>{backend.Pretend(new("one","网站改版","调整首页在窄屏上的排版","working",DateTime.UtcNow.AddMinutes(-12.2)),new("two","数据整理","合并三张表并核对重复项","working",DateTime.UtcNow.AddMinutes(-3.1)));ChangeMode("hover");},"quota");
             await Scene("任务完成，马上知道", "Know the moment a task is done.",
                 "点一下提醒，直接回到对应的应用。", "Click a notice to jump straight to its app.",3,()=>
             {
-                var e=backend.Publish(new JsonObject{["source"]="claude",["type"]="success",["title"]="任务完成",["message"]="演示提醒 · 更新说明已生成，返回应用查看结果",["silent"]=true});
+                var e=backend.Publish(new JsonObject{["source"]="claude",["type"]="success",["title"]="任务完成",["message"]="演示提醒 · 更新说明已生成，返回应用查看结果",["silent"]=true,["context"]=new JsonObject{["seconds"]=760}});
                 noticeEvent=e;FillNotice(e);ChangeMode("notice");
             },"notice");
             Decision? decision=null;bool decisionCardRendered=false;
             await Scene("在灵动岛上处理 Claude Code 授权", "Approve a Claude Code request from the island.",
                 "需配置 Claude Code 权限 Hook；图中请求为模拟数据。", "Requires the Claude Code permission hook. This request is simulated.",3,()=>
             {
+                backend.Pretend(); // the panel has to fit the picture
                 decision=backend.Ask(new JsonObject{["source"]="claude",["title"]="运行组件测试需要授权",["message"]="演示请求 · npm test",["silent"]=true});
                 ChangeMode("workspace");
             },"decision");
@@ -103,6 +103,7 @@ sealed partial class IslandWindow
             Label(subtitleEn,15,"#A6B6CE",new(52,205));
             context.PushTransform(new TranslateTransform((ShowcaseWidth-CanvasWidth*1.13)/2,238));
             context.PushTransform(new ScaleTransform(1.13,1.13));
+            if(targetRect.Bottom>336)throw new InvalidOperationException("Showcase card is cut off.");
             var visual=new VisualBrush(canvas){ViewboxUnits=BrushMappingMode.Absolute,Viewbox=new Rect(0,0,CanvasWidth,336),Stretch=Stretch.Fill};
             context.DrawRectangle(visual,null,new Rect(0,0,CanvasWidth,336));
             context.Pop();context.Pop();

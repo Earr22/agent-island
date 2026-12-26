@@ -60,7 +60,7 @@ sealed class Meter : FrameworkElement
         if (window == next && reset == text) return; window = next; reset = text; InvalidateVisual();
     }
     static readonly string[] Days = { "周日", "周一", "周二", "周三", "周四", "周五", "周六" };
-    static string When(double unix)
+    public static string When(double unix)
     {
         var at = DateTimeOffset.FromUnixTimeSeconds((long)unix).ToLocalTime(); var days = (at.Date - DateTime.Now.Date).Days;
         return (days == 0 ? "" : days == 1 ? "明天 " : days < 7 ? Days[(int)at.DayOfWeek] + " " : at.ToString("M-d ", CultureInfo.InvariantCulture)) + at.ToString("HH:mm", CultureInfo.InvariantCulture);
@@ -99,10 +99,10 @@ sealed class PixelCompanion : Grid
     string state="";
     public bool IsAnimating {get;private set;}
     public bool HasActiveClocks=>bounce.HasAnimatedProperties||squash.HasAnimatedProperties||lean.HasAnimatedProperties||blink.HasAnimatedProperties||glance.HasAnimatedProperties||leftStep.HasAnimatedProperties||rightStep.HasAnimatedProperties||tailWag.HasAnimatedProperties||rightSlap.HasAnimatedProperties||impact.HasAnimatedProperties||sleep.HasAnimatedProperties||openEyes.HasAnimatedProperties||closedEyes.HasAnimatedProperties;
-    public PixelCompanion()
+    public PixelCompanion(double size=1)
     {
-        Width=28;Height=26;IsHitTestVisible=false;
-        var ground=new Border{Width=18,Height=2,CornerRadius=new(1),Background=Paint.Brush("#343B4C"),Opacity=.65,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(0,0,0,1)};Children.Add(ground);
+        Width=28;Height=26;IsHitTestVisible=false;if(size!=1)LayoutTransform=new ScaleTransform(size,size);
+        var ground=new Ellipse{Width=19,Height=2.6,Fill=Paint.Brush("#3B4560"),Opacity=.6,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(0,0,0,.6)};Children.Add(ground);
         void Rect(DrawingGroup g,double x,double y,double w,double h,string color,double radius=0)=>g.Children.Add(new GeometryDrawing(Paint.Brush(color),null,new RectangleGeometry(new Rect(x,y,w,h),radius,radius)));
         Rect(body,4,4,12,11,"#79DCC7",5);Rect(body,1,5,12,10,"#A18FFF",5);Rect(body,2,2,12,12,"#91AAFF",5);
         Rect(leftPaw,0,12,4,3,"#879FF2",1.5);Rect(rightPaw,12,12,4,3,"#75D2BD",1.5);Rect(tail,14,6,3,3,"#7ADBC3",1.5);
@@ -111,9 +111,9 @@ sealed class PixelCompanion : Grid
         Rect(closedEyes,4.5,8,3,1,"#111A2C",.5);Rect(closedEyes,10,8,3,1,"#111A2C",.5);
         var eyeTransforms=new TransformGroup();eyeTransforms.Children.Add(blink);eyeTransforms.Children.Add(glance);openEyes.Transform=eyeTransforms;body.Children.Add(openEyes);body.Children.Add(closedEyes);
         var transforms=new TransformGroup();transforms.Children.Add(squash);transforms.Children.Add(lean);transforms.Children.Add(bounce);
-        creature=new Image{Source=new DrawingImage(body),Width=21,Height=20,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top,Margin=new(0,1,0,0),RenderTransform=transforms,RenderTransformOrigin=new(.5,.85)};
+        creature=new Image{Source=new DrawingImage(body),Width=21,Height=16.5,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(0,0,0,2),RenderTransform=transforms,RenderTransformOrigin=new(.5,1)};
         RenderOptions.SetBitmapScalingMode(creature,BitmapScalingMode.NearestNeighbor);Children.Add(creature);
-        sleep=new TextBlock{Text="z",FontFamily=new("Cascadia Code"),FontSize=6,Foreground=Paint.Brush("#8691AB"),HorizontalAlignment=HorizontalAlignment.Right,Margin=new(0,-1,0,0),Opacity=0};Children.Add(sleep);
+        sleep=new TextBlock{Text="z",FontFamily=Paint.Font,FontWeight=FontWeights.SemiBold,FontSize=7,Foreground=Paint.Brush("#8691AB"),HorizontalAlignment=HorizontalAlignment.Right,Margin=new(0,3,1,0),Opacity=0};TextOptions.SetTextFormattingMode(sleep,TextFormattingMode.Ideal);Children.Add(sleep);
         impact=new Rectangle{Width=2,Height=2,Fill=Paint.Brush("#FFC76D"),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(0,0,1,3),Opacity=0};Children.Add(impact);
         SetState("idle",false);
     }
@@ -125,7 +125,7 @@ sealed class PixelCompanion : Grid
         blink.BeginAnimation(ScaleTransform.ScaleYProperty,null);glance.BeginAnimation(TranslateTransform.XProperty,null);leftStep.BeginAnimation(TranslateTransform.YProperty,null);rightStep.BeginAnimation(TranslateTransform.YProperty,null);tailWag.BeginAnimation(RotateTransform.AngleProperty,null);rightSlap.BeginAnimation(RotateTransform.AngleProperty,null);sleep.BeginAnimation(OpacityProperty,null);
         openEyes.BeginAnimation(DrawingGroup.OpacityProperty,null);closedEyes.BeginAnimation(DrawingGroup.OpacityProperty,null);
         blink.ScaleY=1;glance.X=0;leftStep.Y=rightStep.Y=0;tailWag.Angle=rightSlap.Angle=0;
-        bounce.X=0;bounce.Y=next=="idle"?5:0;lean.Angle=0;squash.ScaleX=next=="idle"?1.08:1;squash.ScaleY=next=="idle"?.58:1;
+        bounce.X=bounce.Y=0;lean.Angle=0;squash.ScaleX=next=="idle"?1.08:1;squash.ScaleY=next=="idle"?.58:1;
         openEyes.Opacity=next=="idle"?0:1;closedEyes.Opacity=next=="idle"?1:0;sleep.Opacity=next=="idle"?.65:0;impact.Opacity=next=="waiting"?.7:0;
         if(!moving)return;
         if(next=="idle")
@@ -133,7 +133,7 @@ sealed class PixelCompanion : Grid
             squash.BeginAnimation(ScaleTransform.ScaleYProperty,Loop(.58,.64,2800));sleep.BeginAnimation(OpacityProperty,Loop(.25,.7,2400));return;
         }
         var cycle=next=="waiting"?1000:1600;
-        bounce.BeginAnimation(TranslateTransform.YProperty,Sequence(cycle,(0,0),(.14,-3),(.27,1),(.43,-1.5),(.58,1),(.82,0),(1,0)));
+        bounce.BeginAnimation(TranslateTransform.YProperty,Sequence(cycle,(0,0),(.14,-4),(.27,0),(.43,-2),(.58,0),(.82,0),(1,0)));
         squash.BeginAnimation(ScaleTransform.ScaleYProperty,Sequence(cycle,(0,1),(.12,1.08),(.27,.87),(.42,1.04),(.58,.93),(1,1)));
         lean.BeginAnimation(RotateTransform.AngleProperty,Sequence(cycle,(0,0),(.18,-6),(.35,5),(.6,-3),(1,0)));
         tailWag.BeginAnimation(RotateTransform.AngleProperty,Loop(-8,22,600));
@@ -150,8 +150,8 @@ sealed class PixelCompanion : Grid
     {
         if(state!="idle:True")return;
         DoubleAnimationUsingKeyFrames Once(params (double t,double value)[] frames){var a=Sequence(1400,frames);a.RepeatBehavior=new RepeatBehavior(1);a.FillBehavior=FillBehavior.Stop;return a;}
-        var wake=Once((0,5),(.2,0),(.72,0),(1,5));wake.Completed+=(_,_)=>{if(state=="idle:True"){state="";SetState("idle",true);}};
-        bounce.BeginAnimation(TranslateTransform.YProperty,wake);squash.BeginAnimation(ScaleTransform.ScaleYProperty,Once((0,.58),(.2,1),(.72,1),(1,.58)));
+        var wake=Once((0,.58),(.2,1),(.72,1),(1,.58));wake.Completed+=(_,_)=>{if(state=="idle:True"){state="";SetState("idle",true);}};
+        squash.BeginAnimation(ScaleTransform.ScaleYProperty,wake);
         openEyes.BeginAnimation(DrawingGroup.OpacityProperty,Once((0,0),(.2,1),(.72,1),(1,0)));closedEyes.BeginAnimation(DrawingGroup.OpacityProperty,Once((0,1),(.2,0),(.72,0),(1,1)));
     }
     static DoubleAnimation Loop(double from,double to,int milliseconds){var a=new DoubleAnimation(from,to,TimeSpan.FromMilliseconds(milliseconds)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase()};Timeline.SetDesiredFrameRate(a,30);return a;}

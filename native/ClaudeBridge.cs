@@ -19,7 +19,8 @@ sealed class ClaudeBridge : IDisposable
         public DateTime Written;
         public string Project = "", Prompt = "", Status = "idle", WaitingFor = "", TurnId = "", Reason = "", Answer = "";
         public string NotifiedTurn = "";
-        public DateTime? WaitingSince;
+        public DateTime? WaitingSince, Since;
+        public double Seconds;
         public bool WaitNotified;
         // The mod rewrites a busy file every 30 s; silence means its machine stopped.
         public bool Live(DateTime now) => now - Written < TimeSpan.FromSeconds(100);
@@ -79,9 +80,12 @@ sealed class ClaudeBridge : IDisposable
         if (Load(file) is not { } p) return;
         session.Stamp = file.LastWriteTimeUtc.Ticks; session.Written = file.LastWriteTimeUtc;
         session.Project = p.Text("project"); session.Prompt = p.Text("prompt");
-        session.Status = p.Text("status", "idle"); session.WaitingFor = p.Text("waitingFor");
+        var before = session.Status; session.Status = p.Text("status", "idle");
+        // Seen beginning, or the length is unknown.
+        if (session.Status is not ("busy" or "waiting")) session.Since = null; else if (started && before is not ("busy" or "waiting")) session.Since = now;
+        session.WaitingFor = p.Text("waitingFor");
         var done = p["completed"];
-        session.TurnId = done.Text("turnId"); session.Reason = done.Text("reason"); session.Answer = done.Text("answer");
+        session.TurnId = done.Text("turnId"); session.Reason = done.Text("reason"); session.Answer = done.Text("answer"); session.Seconds = done.Number("durationMs") / 1000;
         if (session.Status != "waiting") { session.WaitingSince = null; session.WaitNotified = false; }
         else session.WaitingSince ??= now;
         // What finished before the island opened is history, not news.
@@ -130,7 +134,7 @@ sealed class ClaudeBridge : IDisposable
     {
         ["source"] = "claude", ["type"] = type, ["title"] = title, ["taskId"] = "bridge:" + sessions.First(x => x.Value == s).Key,
         ["message"] = string.Join(" · ", new[] { s.Project, message }.Where(t => t.Length > 0)),
-        ["context"] = new JsonObject { ["bridge"] = true }
+        ["context"] = new JsonObject { ["bridge"] = true, ["seconds"] = type == "warning" ? 0 : s.Seconds }
     });
     void Emit(DateTime now)
     {
@@ -138,9 +142,12 @@ sealed class ClaudeBridge : IDisposable
         var waiting = live.FirstOrDefault(s => s.Status == "waiting"); var busy = live.Where(s => s.Status == "busy").ToArray();
         var current = waiting ?? busy.FirstOrDefault();
         string About(Session s) => string.Join(" · ", new[] { s.Project, s.Prompt }.Where(t => t.Length > 0));
+        // In an order that stays put: whoever waits, then the one at it longest.
+        var tasks = live.Where(s => s.Status is "waiting" or "busy").OrderBy(s => s.Status == "waiting" ? 0 : 1).ThenBy(s => s.Since ?? DateTime.MinValue).ThenBy(s => s.Project, StringComparer.Ordinal)
+            .Select(s => new TaskLine(sessions.First(x => x.Value == s).Key, s.Project, s.Prompt, s.Status == "waiting" ? "waiting" : "working", s.Since)).ToArray();
         var state = current == null ? new TaskState("idle", "空闲", "Claude 当前空闲", "当前没有活动任务")
-            : waiting != null ? new TaskState("waiting", "等待处理", "Claude 等待处理", About(current), ActiveCount: busy.Length)
-            : new TaskState("working", "工作中", $"Claude 正在处理 {busy.Length} 个任务", About(current), ActiveCount: busy.Length);
+            : waiting != null ? new TaskState("waiting", "等待处理", "Claude 等待处理", About(current), ActiveCount: busy.Length) { Tasks = tasks }
+            : new TaskState("working", "工作中", $"Claude 正在处理 {busy.Length} 个任务", tasks.Length == 1 ? About(current) : "", ActiveCount: busy.Length) { Tasks = tasks };
         // Past its reset time a reading is known to be out of date; the next response brings a new one.
         var limits = usage == null ? null : usage with { Windows = usage.Windows.Select(w => w with { Reset = w.ResetsAt < new DateTimeOffset(now).ToUnixTimeSeconds() }).ToArray() };
         var open = live.Length > 0 && sessions.Values.Any(s => s.Status != "ended") || sessions.Values.Any(s => s.Status == "idle" && now - s.Written < TimeSpan.FromMinutes(10));

@@ -21,6 +21,7 @@ sealed class SessionMonitor : IDisposable
         public string Partial = "";
         public string TurnId = "";
         public string Prompt = "";
+        public DateTime? Started;
         public bool SawLifecycle;
         public DateTime WriteTime;
         public Usage? Usage;
@@ -115,7 +116,7 @@ sealed class SessionMonitor : IDisposable
             var p = record?["payload"];
             switch (p.Text("type"))
             {
-                case "task_started": state.SawLifecycle=true; state.TurnId = p.Text("turn_id", state.SessionId); state.Prompt = ""; break;
+                case "task_started": state.SawLifecycle=true; state.TurnId = p.Text("turn_id", state.SessionId); state.Prompt = ""; state.Started = DateTimeOffset.TryParse(record.Text("timestamp"), out var at) ? at.UtcDateTime : null; break;
                 case "user_message": state.Prompt = p.Text("message"); if (state.Prompt.Length > 520) state.Prompt = state.Prompt[..520]; break;
                 case "task_complete": case "turn_aborted": case "turn_cancelled": case "turn_canceled": case "task_cancelled": case "task_canceled":
                     state.SawLifecycle=true;
@@ -160,7 +161,7 @@ sealed class SessionMonitor : IDisposable
     {
         var active = files.Values.Where(f => f.TurnId.Length > 0 && f.WriteTime > DateTime.UtcNow.AddHours(-2)).OrderByDescending(f => f.WriteTime).ToArray();
         var current = active.FirstOrDefault();
-        var state = current == null ? new TaskState("idle", "空闲", "Codex 当前空闲", "当前没有活动任务") : new TaskState("working", "工作中", $"Codex 正在处理 {active.Length} 个任务", current.Prompt, current.TurnId, current.SessionId, active.Length);
+        var state = current == null ? new TaskState("idle", "空闲", "Codex 当前空闲", "当前没有活动任务") : new TaskState("working", "工作中", $"Codex 正在处理 {active.Length} 个任务", current.Prompt, current.TurnId, current.SessionId, active.Length) { Tasks = active.OrderBy(f => f.Started).ThenBy(f => f.SessionId).Select(f => new TaskLine(f.SessionId, "", f.Prompt, "working", f.Started)).ToArray() };
         var usage = files.Values.Select(f => f.Usage).Where(u => u != null).OrderByDescending(u => u!.UpdatedAt).FirstOrDefault();
         var next = Json.Write(new { state, usage });
         if (signature == next) return;

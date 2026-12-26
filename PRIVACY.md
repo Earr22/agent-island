@@ -8,6 +8,10 @@ Agent Island is designed as a local-first desktop utility. It has no account sys
 
 To show only agents that are running, Agent Island reads the names of running processes every few seconds, and the command line of `node` and `bun` processes, which is where command-line agents run. It uses them to pick an icon and does not store or log them.
 
+### Memory and power
+
+Agent Island reads free memory every few seconds to warn before it runs out. While a card is open, and for that warning, it also reads the memory use of running programs by name, and the battery level. These values are shown, not logged. A low-memory notice, with the names of the two largest programs, stays in the recent list until you clear it or exit.
+
 ### Codex sessions
 
 While Codex is running, Agent Island reads lifecycle records needed to determine whether a task is working or idle. It also reads the current prompt text so the task can be identified in the visible UI. Prompt text is visible by default.

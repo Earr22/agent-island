@@ -40,6 +40,8 @@ sealed class Settings
     public bool DismissCapturedNotifications { get; set; }
     public bool AutoHide { get; set; } = true;
     public bool StartWithWindows { get; set; }
+    public bool WarnLowLimits { get; set; } = true;
+    public bool WarnLowMemory { get; set; } = true;
     public int Port { get; set; } = 17321;
     public int EdgeOffset { get; set; } = 4;
     public Placement Placement { get; set; } = new();
@@ -57,7 +59,12 @@ sealed record Usage(string AgentId, string Label, bool Available, QuotaWindow[] 
     public double? RemainingPercent => Windows.FirstOrDefault()?.RemainingPercent;
 }
 
-sealed record TaskState(string Status, string Label, string Title, string Message, string TaskId = "", string SessionId = "", int ActiveCount = 0);
+// One conversation at work: where, on what, and since when (unknown if it began before the island did).
+sealed record TaskLine(string Id, string Project, string Text, string Status, DateTime? Since);
+sealed record TaskState(string Status, string Label, string Title, string Message, string TaskId = "", string SessionId = "", int ActiveCount = 0)
+{
+    public TaskLine[] Tasks { get; init; } = Array.Empty<TaskLine>();
+}
 sealed record Agent(string Id, string Label, string Glyph, int[] ProcessIds, string[] FocusProcessNames, TaskState TaskState)
 {
     public int ProcessCount => ProcessIds.Length;

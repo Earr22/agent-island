@@ -40,7 +40,7 @@ sealed class Backend : IDisposable
         if (diagnostic)
         {
             fixtures = true; running = new() { ["codex"] = Array.Empty<int>(), ["claude"] = Array.Empty<int>() };
-            codexState = new("working", "工作中", "验证发布包", "整理测试用例，检查发布包", "demo-turn", "demo-session", 1);
+            codexState = new("working", "工作中", "验证发布包", "整理测试用例，检查发布包", "demo-turn", "demo-session", 1) { Tasks = new TaskLine[] { new("demo-session", "", "整理测试用例，检查发布包", "working", DateTime.UtcNow.AddMinutes(-4)) } };
             codexUsage = Sample("codex", "Codex", 23, 37); claudeUsage = Sample("claude", "Claude", 58, 12);
             return;
         }
@@ -50,11 +50,61 @@ sealed class Backend : IDisposable
         {
             while (!stop.IsCancellationRequested)
             {
-                try { Scan(ProcessTable.Agents()); } catch (Exception ex) { Diagnostics.Log("process-monitor", ex.Message); }
+                try { Scan(ProcessTable.Agents()); WatchMemory(Computer.Read(), DateTime.UtcNow); WatchLimits(DateTime.UtcNow); } catch (Exception ex) { Diagnostics.Log("process-monitor", ex.Message); }
                 try { await rescan.WaitAsync(10000, stop.Token).ConfigureAwait(false); await Task.Delay(250, stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
                 while (rescan.CurrentCount > 0) rescan.Wait(0);
             }
         });
+    }
+    // --- said unasked: memory or a limit is about to run out, or a limit is back -------------
+    DateTime lowSince, lowTold;
+    bool lowKnown;
+    internal void WatchMemory(Machine machine, DateTime now)
+    {
+        if (!machine.Low) { lowSince = default; if (machine.Recovered) lowKnown = false; return; }
+        if (lowSince == default) lowSince = now;
+        // Once for each shortage that lasts, not for every dip, and at most every quarter of an hour.
+        if (!Settings.WarnLowMemory || lowKnown || now - lowSince < TimeSpan.FromSeconds(20) || now - lowTold < TimeSpan.FromMinutes(15)) return;
+        lowKnown = true; lowTold = now; var heaviest = Heaviest(2);
+        Tell("system", "电脑", "warning", "内存快用完了", $"还剩 {machine.Free:0.0} GB" + (heaviest.Length > 0 ? "，占用最多：" + string.Join("、", heaviest.Select(h => $"{h.Name} {h.Size:0.0} GB")) : ""), "memory", new() { ["icon"] = "memory", ["url"] = "taskmgr.exe" });
+    }
+    // A limit that ran low, and when it starts over. What was low before the island opened is no news.
+    readonly Dictionary<(string Agent, string Window), double> lowLimits = new();
+    readonly HashSet<string> metered = new();
+    internal void WatchLimits(DateTime now)
+    {
+        var unix = new DateTimeOffset(now).ToUnixTimeSeconds();
+        foreach (var usage in Usage)
+        {
+            var first = metered.Add(usage.AgentId);
+            foreach (var w in usage.Windows)
+            {
+                if (w.RemainingPercent > 10 || w.ResetsAt is not { } at || at <= unix) continue;
+                var key = (usage.AgentId, w.Id); if (lowLimits.TryGetValue(key, out var known) && Math.Abs(known - at) < 1800) continue;
+                lowLimits[key] = at; if (first || !Settings.WarnLowLimits) continue;
+                Tell(usage.AgentId, usage.Label, "warning", $"{Span(w.Id)}额度只剩 {w.RemainingPercent:0}%", Meter.When(at) + " 恢复", $"limit:{key}", new() { ["window"] = w.Id, ["island"] = true });
+            }
+        }
+        foreach (var (key, at) in lowLimits.Where(x => x.Value <= unix).ToArray())
+        {
+            lowLimits.Remove(key); if (!Settings.WarnLowLimits || unix - at > 3600) continue;
+            Tell(key.Agent, AgentCatalog.Find(key.Agent)?.Label ?? key.Agent, "success", $"{Span(key.Window)}额度已恢复", "可以继续用了", $"limit:{key}", new() { ["window"] = "", ["island"] = true });
+        }
+        static string Span(string window) => window == "secondary" ? "本周" : "5 小时";
+    }
+    void Tell(string source, string label, string type, string title, string message, string task, JsonObject context) =>
+        Publish(new JsonObject { ["source"] = source, ["sourceLabel"] = label, ["type"] = type, ["title"] = title, ["message"] = message, ["taskId"] = task, ["context"] = context });
+    public Machine Machine => fixtures ? new(1.6, 15.8, 6.4, 82, true) : Computer.Read();
+    public Load[] Heaviest(int count) => fixtures ? new Load[] { new("Edge", 3.2), new("微信", 1.1) }.Take(count).ToArray() : Computer.Heaviest(count);
+    // Fixtures for the pictures and checks: several conversations of one agent at once.
+    internal void Pretend(params TaskLine[] tasks)
+    {
+        claudeState = tasks.Length == 0 ? Idle : new(tasks.Any(t => t.Status == "waiting") ? "waiting" : "working", "", "", tasks[0].Text, ActiveCount: tasks.Length) { Tasks = tasks };
+        hookStates.Remove("claude"); Changed?.Invoke();
+    }
+    internal void Limit(string agent, double used, DateTime resets)
+    {
+        var next = new Usage(agent, "Codex", true, new[] { new QuotaWindow("primary", used, 100 - used, 300, new DateTimeOffset(resets).ToUnixTimeSeconds()) }, Json.Now); if (agent == "codex") codexUsage = next; else claudeUsage = next;
     }
     static Usage Sample(string id, string label, double five, double week) => new(id, label, true, new[]
     {
@@ -129,7 +179,7 @@ sealed class Backend : IDisposable
                     var ids = running.GetValueOrDefault(kind.Id); var remote = kind.Id == "claude" && (claudeOpen || Hosted);
                     var hook = Hook(kind.Id);
                     if (ids == null && !remote && hook == null) continue;
-                    var state = kind.Id == "codex" && hook?.Status != "waiting" && sessions != null ? codexState : kind.Id == "claude" && remote ? claudeState : hook ?? (kind.Id == "codex" ? codexState : Idle);
+                    var state = kind.Id == "codex" && hook?.Status != "waiting" && sessions != null ? codexState : kind.Id == "claude" && (remote || fixtures && claudeState.Tasks.Length > 0) ? claudeState : hook ?? (kind.Id == "codex" ? codexState : Idle);
                     var focus = remote ? AgentCatalog.Hosts.Append("claude").ToArray() : kind.Focus;
                     if (remote && ids == null) ids = AgentCatalog.Hosts.SelectMany(h => running.GetValueOrDefault(h) ?? Array.Empty<int>()).ToArray();
                     list.Add(new(kind.Id, kind.Label, kind.Glyph, ids ?? Array.Empty<int>(), focus, state));
@@ -165,7 +215,7 @@ sealed class Backend : IDisposable
         lock (gate)
         {
             history.Insert(0, e); if (history.Count > 60) history.RemoveRange(60, history.Count - 60);
-            if (e.Source != "system" && !e.Context.Bool("bridge")) // The bridge reports state itself.
+            if (e.Source != "system" && !e.Context.Bool("bridge") && !e.Context.Bool("island")) // Those two are not the agent speaking.
             {
                 var hook = e.Context.Text("hookEventName");
                 var status = e.Type is "working" or "progress" ? "working" : e.Type is "warning" or "decision" ? "waiting" : e.Type is "success" or "error" ? "idle" : "";
