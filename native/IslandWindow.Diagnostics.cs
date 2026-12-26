@@ -58,7 +58,7 @@ sealed partial class IslandWindow
             Check("computer-line-is-complete", hoverMachine.Text == "内存剩 1.6 GB|占用 Edge 3.2 · 微信 1.1 GB" && hoverMachine.Complete);
             hoverMachine.Show(new Machine(.8, 16, 8, 18, false)); UpdateLayout(); Capture("hover-battery"); Check("battery-shows-when-unplugged", hoverMachine.Text.EndsWith("电量 18%") && hoverMachine.Complete);
             var began = DateTime.UtcNow.AddMinutes(-12.5); TaskLine Line(int n, string status = "working", bool known = true) => new("t" + n, "项目" + n, "第 " + n + " 项任务的说明文字，长到需要省略才放得下", status, known ? began.AddMinutes(n) : null);
-            Running("claude"); backend.Pretend(Line(1)); ChangeMode("hover"); await Settled(); Capture("hover-task"); var low = targetRect.Height <= 82; Check("single-task-shows-its-time", hoverRows[0].TimeText == "11 分钟" && hoverRows[0].TaskLabels.Length == 0);
+            Running("claude"); backend.Pretend(Line(1)); ChangeMode("hover"); await Settled(); Capture("hover-task"); var low = targetRect.Height <= 82; Check("work-has-the-whole-line", hoverRows[0].WorkWidth >= 295 && hoverRows[0].Uncut); Check("single-task-shows-its-time", hoverRows[0].TimeText == "11 分钟" && hoverRows[0].TaskLabels.Length == 0);
             backend.Pretend(Line(1, "waiting"), Line(2), Line(3, known: false)); await Settled(); ChangeMode("hover"); await Settled(); Capture("hover-tasks");
             Check("parallel-tasks-get-a-line-each", hoverRows[0].TaskLabels.SequenceEqual(new[] { "项目1|等你处理", "项目2|10 分钟", "项目3|" }) && hoverStand.Pet.HasActiveClocks);
             Check("hover-card-is-low-and-whole", low && targetRect.Height <= 134 && targetRect.Width == CardWidth && hoverRows.All(r => r.Uncut));

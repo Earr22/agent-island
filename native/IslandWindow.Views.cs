@@ -104,10 +104,10 @@ sealed partial class IslandWindow
         // On hover a row is only as tall as what it has to say, with a little air below a rule.
         void Fit()
         {
-            var air = OnHover && ruled ? 3 : 0; RowDefinitions[0].Height = new((OnHover ? brief ? 32 : 42 : 56) + air); copy.Margin = new(0, air, 14, 0); limits.Margin = none.Margin = new(0, air, 0, 0);
+            var air = OnHover && ruled ? 3 : 0; RowDefinitions[0].Height = new((OnHover ? brief ? 32 : 28 : 56) + air); copy.Margin = new(0, air, 14, 0); limits.Margin = none.Margin = new(0, air, 0, 0);
             detail.Visibility = brief ? Visibility.Collapsed : Visibility.Visible;
         }
-        public bool Uncut => new FrameworkElement[] { copy, limits, none }.All(part => System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(part) == null);
+        public bool Uncut => new FrameworkElement[] { copy, limits, none, detail }.All(part => System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(part) == null);
         public bool OnHover { get; }
         public Agent? Agent { get; private set; }
         public (string Five, string Week) Reading => (five.Reading, week.Reading);
@@ -120,7 +120,9 @@ sealed partial class IslandWindow
             five = new("5h", !onHover); week = new("本周", !onHover) { Margin = new(12, 0, 0, 0) };
             ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             var title = new DockPanel { LastChildFill = false }; title.Children.Add(icon); title.Children.Add(name); title.Children.Add(dot); title.Children.Add(time);
-            copy.Children.Add(title); detail.Margin = new(0, onHover ? 2 : 3, 0, 0); copy.Children.Add(detail); Children.Add(copy);
+            copy.Children.Add(title); Children.Add(copy);
+            // On hover the work gets the whole width, below the limits. It is there only while no tasks are listed.
+            if (onHover) { detail.Margin = new(0, 0, 0, 2); SetRow(detail, 1); SetColumnSpan(detail, 2); Children.Add(detail); } else { detail.Margin = new(0, 3, 0, 0); copy.Children.Add(detail); }
             SetColumnSpan(rule, 2); Children.Add(rule); limits.Children.Add(five); limits.Children.Add(week); SetColumn(limits, 1); Children.Add(limits); SetColumn(none, 1); Children.Add(none); Fit();
         }
         readonly TextBlock time = Paint.Text("", 10.5, "#75809A");
@@ -128,6 +130,7 @@ sealed partial class IslandWindow
         public double TaskHeight => tasks.Children.Count == 0 ? 0 : tasks.Children.Count * 21 + 5;
         public string[] TaskLabels => tasks.Children.OfType<TaskRow>().Select(t => t.Label).ToArray();
         public string TimeText => time.Text;
+        public double WorkWidth => detail.IsVisible ? detail.ActualWidth : 0;
         // Several conversations get a line each; a single one is told by the row itself.
         void ShowTasks(TaskLine[] lines, int most)
         {
