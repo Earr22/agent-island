@@ -36,14 +36,29 @@ sealed class ClaudeBridge : IDisposable
     public event Action<TaskState, Usage?, bool>? Changed;
     public event Action<JsonObject>? Notified;
     public ClaudeBridge(string root) => this.root = root;
+    readonly SemaphoreSlim signal = new(0);
+    FileSystemWatcher? watcher;
     public void Start() => _ = Task.Run(async () =>
     {
         while (!stop.IsCancellationRequested)
         {
-            try { Poll(DateTime.UtcNow); } catch (Exception ex) { Diagnostics.Log("claude-bridge", ex.Message); }
-            try { await Task.Delay(1000, stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
+            try { Watch(); Poll(DateTime.UtcNow); } catch (Exception ex) { Diagnostics.Log("claude-bridge", ex.Message); }
+            // Changes wake it; the clock is only for a wait or a heartbeat running out.
+            var rest = sessions.Values.Any(s => s.Status is "busy" or "waiting") ? 5000 : 60000;
+            try { await signal.WaitAsync(rest, stop.Token).ConfigureAwait(false); await Task.Delay(100, stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
+            while (signal.CurrentCount > 0) signal.Wait(0);
         }
+        watcher?.Dispose();
     });
+    void Watch()
+    {
+        if (watcher != null || !Directory.Exists(root)) return;
+        watcher = new(root, "*.json") { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size };
+        void Wake() => signal.Release();
+        watcher.Changed += (_, _) => Wake(); watcher.Created += (_, _) => Wake(); watcher.Renamed += (_, _) => Wake(); watcher.Deleted += (_, _) => Wake();
+        watcher.Error += (_, _) => { watcher?.Dispose(); watcher = null; Wake(); };
+        watcher.EnableRaisingEvents = true;
+    }
     internal void Poll(DateTime now)
     {
         var folder = new DirectoryInfo(root);
@@ -128,7 +143,7 @@ sealed class ClaudeBridge : IDisposable
             : new TaskState("working", "工作中", $"Claude 正在处理 {busy.Length} 个任务", About(current), ActiveCount: busy.Length);
         // Past its reset time a reading is known to be out of date; the next response brings a new one.
         var limits = usage == null ? null : usage with { Windows = usage.Windows.Select(w => w with { Reset = w.ResetsAt < new DateTimeOffset(now).ToUnixTimeSeconds() }).ToArray() };
-        var open = sessions.Values.Any(s => s.Status != "ended");
+        var open = live.Length > 0 && sessions.Values.Any(s => s.Status != "ended") || sessions.Values.Any(s => s.Status == "idle" && now - s.Written < TimeSpan.FromMinutes(10));
         var next = Json.Write(new { state, limits, open });
         if (signature == next) return;
         signature = next;

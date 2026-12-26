@@ -34,7 +34,7 @@ for path in paths:
 durations = [round((i + 1) * 100 / manifest["fps"]) * 10 - round(i * 100 / manifest["fps"]) * 10 for i in range(len(frames))]
 frames[0].save(args.output / "demo.gif", save_all=True, append_images=frames[1:],
                duration=durations, loop=0, optimize=True, disposal=1)
-for name in ("quota", "work", "decision", "todos"):
+for name in ("quota", "notice", "decision", "work"):
     shutil.copyfile(args.input / f"{name}.png", args.output / f"{name}.png")
 
 ffmpeg = args.ffmpeg or shutil.which("ffmpeg")

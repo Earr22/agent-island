@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -8,119 +9,77 @@ using System.Windows.Shapes;
 
 namespace AgentIsland;
 
-// Transient, compositor-friendly motion. No per-frame layout or rendering timer.
-sealed class IslandSpring : EasingFunctionBase
+// A damped spring. It keeps its velocity when the target moves, so a morph that is
+// interrupted turns around smoothly instead of starting over.
+sealed class Spring
 {
-    protected override double EaseInCore(double t)
+    public double Value, Velocity, Target, Stiffness = 340, Damping = 31;
+    public Spring(double value = 0) => Value = Target = value;
+    public void Snap(double value) { Value = Target = value; Velocity = 0; }
+    public void Snap() { Value = Target; Velocity = 0; }
+    // Returns whether it still moves; "still" is less than a tenth of the unit in use.
+    public bool Step(double seconds, double unit = 1)
     {
-        if(t>=1)return 1;
-        return 1-Math.Exp(-9*t)*(Math.Cos(7.2*t)+1.25*Math.Sin(7.2*t));
-    }
-    protected override Freezable CreateInstanceCore()=>new IslandSpring();
-}
-static class IslandMotion
-{
-    public static readonly IEasingFunction Spring=CreateSpring();
-    static IEasingFunction CreateSpring(){var e=new IslandSpring{EasingMode=EasingMode.EaseIn};e.Freeze();return e;}
-    public static DoubleAnimation Settle(double from,double to,int milliseconds=380,int delay=0)=>new(from,to,TimeSpan.FromMilliseconds(milliseconds)){BeginTime=TimeSpan.FromMilliseconds(delay),EasingFunction=Spring};
-    public static DoubleAnimation Fade(double from,double to,int milliseconds=180,int delay=0)=>new(from,to,TimeSpan.FromMilliseconds(milliseconds)){BeginTime=TimeSpan.FromMilliseconds(delay),EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}};
-    public static SolidColorBrush Color(string color){var b=(SolidColorBrush)new BrushConverter().ConvertFromString(color)!;b.Freeze();return b;}
-    public static LinearGradientBrush Gradient(string start,string end,double angle=90){var b=new LinearGradientBrush((Color)ColorConverter.ConvertFromString(start),(Color)ColorConverter.ConvertFromString(end),angle);b.Freeze();return b;}
-}
-
-sealed class QuotaBadge : Border
-{
-    readonly TextBlock[] values=new TextBlock[2];
-    readonly Grid single;
-    readonly StackPanel stacked=new(){VerticalAlignment=VerticalAlignment.Center};
-    readonly bool compact;
-    string shown="";
-    public QuotaBadge(TextBlock value,bool compact=false)
-    {
-        this.compact=compact;
-        Width=compact?146:142;Height=compact?28:40;Background=Brushes.Transparent;BorderThickness=new(0);
-        var grid=new Grid();grid.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});grid.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
-        for(int i=0;i<2;i++)
+        for (var left = seconds; left > 0; left -= .004)
         {
-            var column=new StackPanel{Orientation=compact?Orientation.Horizontal:Orientation.Vertical,VerticalAlignment=VerticalAlignment.Center,Margin=new(i==0?0:12,0,0,0)};
-            var label=new TextBlock{Text=i==0?(compact?"5h":"5h 剩余"):(compact?"周":"本周剩余"),FontSize=10,Foreground=IslandMotion.Color("#A6B2C5"),VerticalAlignment=VerticalAlignment.Center};
-            values[i]=new TextBlock{Text="—",FontSize=compact?12:14,FontWeight=FontWeights.SemiBold,Foreground=IslandMotion.Color(i==0?"#DCE6FF":"#C7EBDD"),Margin=compact?new(5,0,0,0):new(0,2,0,0),VerticalAlignment=VerticalAlignment.Center};
-            column.Children.Add(label);column.Children.Add(values[i]);Grid.SetColumn(column,i);grid.Children.Add(column);
+            var dt = Math.Min(left, .004);
+            Velocity += ((Target - Value) * Stiffness - Velocity * Damping) * dt; Value += Velocity * dt;
         }
-        Child=single=grid;
-    }
-    // One agent keeps the two-column badge; several share it as one line each.
-    public void Update(Usage[] usages)
-    {
-        if(usages.Length<2){if(Child!=single)Child=single;Update(usages.FirstOrDefault());return;}
-        if(Child!=stacked)Child=stacked;
-        var key=string.Join("|",usages.Select(u=>u.AgentId+":"+string.Join(",",u.Windows.Select(Remaining))));
-        if(shown==key)return;shown=key;stacked.Children.Clear();
-        foreach(var usage in usages.Take(2))
-        {
-            var line=new Grid();line.ColumnDefinitions.Add(new(){Width=new(22)});line.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});line.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
-            line.Children.Add(new TextBlock{Text=usage.AgentId=="claude"?"CL":"CX",FontSize=10,FontWeight=FontWeights.SemiBold,Foreground=IslandMotion.Color(usage.AgentId=="claude"?"#DEA174":"#89A9EF"),VerticalAlignment=VerticalAlignment.Center});
-            for(int i=0;i<2;i++)
-            {
-                var window=usage.Windows.FirstOrDefault(w=>w.Id==(i==0?"primary":"secondary"));
-                var cell=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-                cell.Children.Add(new TextBlock{Text=i==0?"5h":"周",FontSize=10,Foreground=IslandMotion.Color("#A6B2C5"),VerticalAlignment=VerticalAlignment.Center});
-                cell.Children.Add(new TextBlock{Text=window==null?"—":Remaining(window),FontSize=compact?10:12,FontWeight=FontWeights.SemiBold,Foreground=IslandMotion.Color(i==0?"#DCE6FF":"#C7EBDD"),Margin=new(4,0,0,0),VerticalAlignment=VerticalAlignment.Center});
-                Grid.SetColumn(cell,i+1);line.Children.Add(cell);
-            }
-            // Two lines share the compact badge's 28 px, less than the font's own line height allows.
-            if(compact)foreach(var text in line.Children.OfType<TextBlock>().Concat(line.Children.OfType<StackPanel>().SelectMany(c=>c.Children.OfType<TextBlock>()))){text.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;text.LineHeight=14;}
-            stacked.Children.Add(line);
-        }
-    }
-    static string Remaining(QuotaWindow w)=>w.Reset?"已重置":$"{w.RemainingPercent:0.#}%";
-    void Update(Usage? usage)
-    {
-        var primary=usage?.Windows.FirstOrDefault(w=>w.Id=="primary")??usage?.Windows.FirstOrDefault();
-        var secondary=usage?.Windows.FirstOrDefault(w=>w!=primary);
-        values[0].Text=primary==null?"—":Remaining(primary);values[1].Text=secondary==null?"—":Remaining(secondary);
+        if (Math.Abs(Target - Value) >= unit * .1 || Math.Abs(Velocity) >= unit * 3) return true;
+        Snap(); return false;
     }
 }
 
-// Four reusable dots and cached gradient brushes; no blur shader or frame callback.
-sealed class IslandAtmosphere : Canvas
+static class Paint
 {
-    readonly Ellipse blue=new(),mint=new();
-    readonly Ellipse[] dots=new Ellipse[4];
-    string state="";bool enabled=true;
-    public bool Enabled {get=>enabled;set{if(enabled==value)return;enabled=value;state="";}}
-    public int ActiveAnimations=>dots.Count(p=>p.HasAnimatedProperties)+dots.Count(p=>p.RenderTransform.HasAnimatedProperties)+(blue.HasAnimatedProperties?1:0);
-    public IslandAtmosphere()
+    public static readonly FontFamily Font = new("Segoe UI, Microsoft YaHei UI");
+    public static SolidColorBrush Brush(string color) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)); b.Freeze(); return b; }
+    public static LinearGradientBrush Gradient(string start, string end, double angle = 90) { var b = new LinearGradientBrush((Color)ColorConverter.ConvertFromString(start), (Color)ColorConverter.ConvertFromString(end), angle); b.Freeze(); return b; }
+    public static TextBlock Text(string text, double size, string color, bool bold = false) => new() { Text = text, FontSize = size, Foreground = Brush(color), FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+    // Plenty, running low, nearly gone.
+    public static string Level(double remaining) => remaining <= 10 ? "#FF7B72" : remaining <= 25 ? "#FFC46B" : "#8BE3C6";
+}
+
+// One limit: its name, what is left, and a bar. Drawn directly, so it costs one element.
+sealed class Meter : FrameworkElement
+{
+    static readonly Typeface Regular = new(Paint.Font, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), Bold = new(Paint.Font, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    static readonly Brush Label = Paint.Brush("#8E99AD"), Note = Paint.Brush("#75809A"), Value = Paint.Brush("#F2F5FB"), Track = Paint.Brush("#1CFFFFFF");
+    readonly string name;
+    QuotaWindow? window;
+    readonly bool detailed;
+    double shown = 1;
+    string reset = "";
+    // Detailed adds when the limit starts over.
+    public Meter(string name, bool detailed = false) { this.name = name; this.detailed = detailed; Width = 66; Height = detailed ? 41 : 26; }
+    public string ResetText => reset;
+    public string Reading => window == null ? "—" : window.Reset ? "已重置" : $"{window.RemainingPercent:0.#}%";
+    public void Show(QuotaWindow? next)
     {
-        IsHitTestVisible=false;
-        RadialGradientBrush Glow(Color color){var b=new RadialGradientBrush(color,Colors.Transparent);b.Freeze();return b;}
-        blue.Fill=Glow(Color.FromArgb(60,103,139,255));mint.Fill=Glow(Color.FromArgb(38,89,218,180));
-        blue.Width=170;blue.Height=80;mint.Width=150;mint.Height=65;Children.Add(blue);Children.Add(mint);
-        for(int i=0;i<dots.Length;i++){dots[i]=new Ellipse{Width=i%2==0?2:3,Height=i%2==0?2:3,Fill=IslandMotion.Color(i%2==0?"#9DBAFF":"#8DE2CE"),Opacity=0,RenderTransform=new TranslateTransform()};Children.Add(dots[i]);}
+        var text = detailed && next is { ResetsAt: { } at, Reset: false } ? "↻ " + When(at) : "";
+        if (window == next && reset == text) return; window = next; reset = text; InvalidateVisual();
     }
-    public void SetBounds(double width,double height)
+    static readonly string[] Days = { "周日", "周一", "周二", "周三", "周四", "周五", "周六" };
+    static string When(double unix)
     {
-        if(Width==width&&Height==height)return;Width=width;Height=height;Clip=new RectangleGeometry(new Rect(0,0,width,height),22,22);
-        SetLeft(blue,-35);SetTop(blue,height-50);SetLeft(mint,width-130);SetTop(mint,height-35);
-        for(int i=0;i<dots.Length;i++){SetLeft(dots[i],width*(.12+i*.2));SetTop(dots[i],height-9-i%2*6);}state="";
+        var at = DateTimeOffset.FromUnixTimeSeconds((long)unix).ToLocalTime(); var days = (at.Date - DateTime.Now.Date).Days;
+        return (days == 0 ? "" : days == 1 ? "明天 " : days < 7 ? Days[(int)at.DayOfWeek] + " " : at.ToString("M-d ", CultureInfo.InvariantCulture)) + at.ToString("HH:mm", CultureInfo.InvariantCulture);
     }
-    static T Slow<T>(T animation) where T:Timeline{Timeline.SetDesiredFrameRate(animation,30);return animation;}
-    public void SetState(string next,bool visible)
+    // The bar grows with the card it is on.
+    public double Shown { set { if (Math.Abs(shown - value) < .004) return; shown = value; InvalidateVisual(); } }
+    protected override void OnRender(DrawingContext context)
     {
-        var key=next+":"+visible+":"+enabled;if(state==key)return;state=key;
-        blue.BeginAnimation(OpacityProperty,null);
-        foreach(var dot in dots){dot.BeginAnimation(OpacityProperty,null);var t=(TranslateTransform)dot.RenderTransform;t.BeginAnimation(TranslateTransform.XProperty,null);t.BeginAnimation(TranslateTransform.YProperty,null);dot.Opacity=0;}
-        Visibility=visible&&enabled?Visibility.Visible:Visibility.Hidden;blue.Opacity=next=="alert"?.8:.42;mint.Opacity=.45;
-        if(!visible||!enabled)return;
-        if(next=="alert")blue.BeginAnimation(OpacityProperty,Slow(new DoubleAnimation(.35,.9,TimeSpan.FromMilliseconds(500)){AutoReverse=true,RepeatBehavior=new RepeatBehavior(2),FillBehavior=FillBehavior.Stop}));
-        if(next is not ("working" or "alert"))return;
-        for(int i=0;i<dots.Length;i++)
-        {
-            var t=(TranslateTransform)dots[i].RenderTransform;
-            t.BeginAnimation(TranslateTransform.XProperty,Slow(new DoubleAnimation(0,20+i*4,TimeSpan.FromSeconds(3.2+i*.4)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever}));
-            t.BeginAnimation(TranslateTransform.YProperty,Slow(new DoubleAnimation(1,-4,TimeSpan.FromSeconds(2.8+i*.3)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,EasingFunction=new SineEase()}));
-            dots[i].BeginAnimation(OpacityProperty,Slow(new DoubleAnimation(.08,next=="alert"?.75:.38,TimeSpan.FromSeconds(1.3+i*.3)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever}));
-        }
+        var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        FormattedText Line(string text, Typeface face, double size, Brush brush) => new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, brush, null, TextFormattingMode.Display, dpi);
+        var label = Line(name, Regular, 10.5, Label); var value = Line(Reading, Bold, window?.Reset == true ? 11 : 13, Value);
+        context.DrawText(value, new(Math.Round(ActualWidth - value.Width), window?.Reset == true ? 2 : 0));
+        context.DrawText(label, new(0, 3));
+        context.DrawRoundedRectangle(Track, null, new Rect(0, 21, ActualWidth, 3), 1.5, 1.5);
+        if (reset.Length > 0) context.DrawText(Line(reset, Regular, 10, Note), new(0, 28));
+        if (window == null) return;
+        var part = window.Reset ? 1 : window.RemainingPercent / 100;
+        var width = Math.Max(0, ActualWidth * part * shown);
+        if (width > 0) context.DrawRoundedRectangle(Paint.Brush(Paint.Level(window.Reset ? 100 : window.RemainingPercent)), null, new Rect(0, 21, Math.Max(3, width), 3), 1.5, 1.5);
     }
 }
 
@@ -143,8 +102,8 @@ sealed class PixelCompanion : Grid
     public PixelCompanion()
     {
         Width=28;Height=26;IsHitTestVisible=false;
-        var ground=new Border{Width=18,Height=2,CornerRadius=new(1),Background=IslandMotion.Color("#343B4C"),Opacity=.65,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(0,0,0,1)};Children.Add(ground);
-        void Rect(DrawingGroup g,double x,double y,double w,double h,string color,double radius=0)=>g.Children.Add(new GeometryDrawing(IslandMotion.Color(color),null,new RectangleGeometry(new Rect(x,y,w,h),radius,radius)));
+        var ground=new Border{Width=18,Height=2,CornerRadius=new(1),Background=Paint.Brush("#343B4C"),Opacity=.65,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(0,0,0,1)};Children.Add(ground);
+        void Rect(DrawingGroup g,double x,double y,double w,double h,string color,double radius=0)=>g.Children.Add(new GeometryDrawing(Paint.Brush(color),null,new RectangleGeometry(new Rect(x,y,w,h),radius,radius)));
         Rect(body,4,4,12,11,"#79DCC7",5);Rect(body,1,5,12,10,"#A18FFF",5);Rect(body,2,2,12,12,"#91AAFF",5);
         Rect(leftPaw,0,12,4,3,"#879FF2",1.5);Rect(rightPaw,12,12,4,3,"#75D2BD",1.5);Rect(tail,14,6,3,3,"#7ADBC3",1.5);
         leftPaw.Transform=leftStep;var pawTransforms=new TransformGroup();pawTransforms.Children.Add(rightStep);pawTransforms.Children.Add(rightSlap);rightPaw.Transform=pawTransforms;tail.Transform=tailWag;body.Children.Add(leftPaw);body.Children.Add(rightPaw);body.Children.Add(tail);
@@ -154,8 +113,8 @@ sealed class PixelCompanion : Grid
         var transforms=new TransformGroup();transforms.Children.Add(squash);transforms.Children.Add(lean);transforms.Children.Add(bounce);
         creature=new Image{Source=new DrawingImage(body),Width=21,Height=20,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top,Margin=new(0,1,0,0),RenderTransform=transforms,RenderTransformOrigin=new(.5,.85)};
         RenderOptions.SetBitmapScalingMode(creature,BitmapScalingMode.NearestNeighbor);Children.Add(creature);
-        sleep=new TextBlock{Text="z",FontFamily=new("Cascadia Code"),FontSize=6,Foreground=IslandMotion.Color("#8691AB"),HorizontalAlignment=HorizontalAlignment.Right,Margin=new(0,-1,0,0),Opacity=0};Children.Add(sleep);
-        impact=new Rectangle{Width=2,Height=2,Fill=IslandMotion.Color("#FFC76D"),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(0,0,1,3),Opacity=0};Children.Add(impact);
+        sleep=new TextBlock{Text="z",FontFamily=new("Cascadia Code"),FontSize=6,Foreground=Paint.Brush("#8691AB"),HorizontalAlignment=HorizontalAlignment.Right,Margin=new(0,-1,0,0),Opacity=0};Children.Add(sleep);
+        impact=new Rectangle{Width=2,Height=2,Fill=Paint.Brush("#FFC76D"),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(0,0,1,3),Opacity=0};Children.Add(impact);
         SetState("idle",false);
     }
     public void SetState(string next,bool moving)

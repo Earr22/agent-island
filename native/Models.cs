@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 namespace AgentIsland;
 
@@ -39,8 +38,6 @@ sealed class Settings
 {
     public bool CaptureWindowsNotifications { get; set; }
     public bool DismissCapturedNotifications { get; set; }
-    public bool ClipboardHistory { get; set; } = true;
-    public bool PrivacyNoticeSeen { get; set; }
     public bool AutoHide { get; set; } = true;
     public bool StartWithWindows { get; set; }
     public int Port { get; set; } = 17321;
@@ -66,7 +63,6 @@ sealed record Agent(string Id, string Label, string Glyph, int[] ProcessIds, str
     public int ProcessCount => ProcessIds.Length;
 }
 sealed record Target(string[] ProcessNames, int[]? ProcessIds = null, string? AppUserModelId = null, string? Url = null);
-sealed record WorkItem(string Id, string Title, string Subtitle, string Status, string Glyph, Target? Target, string? EventId = null);
 
 sealed class IslandEvent
 {
@@ -96,64 +92,4 @@ sealed class Decision
     public string? RespondedAt { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public System.Threading.Tasks.TaskCompletionSource<Decision> Completion { get; } = new(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
-}
-
-sealed class Todo
-{
-    public string Id { get; set; } = Guid.NewGuid().ToString();
-    public string Title { get; set; } = "";
-    public bool Completed { get; set; }
-    public string CreatedAt { get; set; } = Json.Now;
-    public string UpdatedAt { get; set; } = Json.Now;
-    public double ElapsedMs { get; set; }
-    public string? TimerStartedAt { get; set; }
-    [System.Text.Json.Serialization.JsonIgnore]
-    public double CurrentElapsed => ElapsedMs + (DateTimeOffset.TryParse(TimerStartedAt, out var start) ? Math.Max(0, (DateTimeOffset.UtcNow - start).TotalMilliseconds) : 0);
-    public void Pause() { ElapsedMs = CurrentElapsed; TimerStartedAt = null; }
-    public static string Duration(double ms) { var t = TimeSpan.FromMilliseconds(Math.Max(0, ms)); return t.TotalHours >= 1 ? $"{(int)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes:00}:{t.Seconds:00}"; }
-}
-sealed class TodoDocument { public int Version { get; set; } = 1; public List<Todo> Items { get; set; } = new(); }
-
-sealed class TodoStore
-{
-    readonly string path;
-    readonly object gate = new();
-    readonly TodoDocument document;
-    public event Action? Changed;
-    public TodoStore(string path)
-    {
-        this.path = path;
-        try { document = Json.Read<TodoDocument>(File.ReadAllText(path)) ?? new(); }
-        catch { document = new(); }
-    }
-    public Todo[] Items { get { lock (gate) return document.Items.OrderBy(x => x.Completed).ThenByDescending(x => x.UpdatedAt).ToArray(); } }
-    public void Create(string title)
-    {
-        title = Regex.Replace(title, @"\s+", " ").Trim();
-        if (title.Length == 0) return;
-        lock (gate) { if (document.Items.Count >= 200) return; document.Items.Add(new() { Title = title[..Math.Min(160, title.Length)] }); Save(); }
-        Changed?.Invoke();
-    }
-    public void Edit(string id, string action)
-    {
-        lock (gate)
-        {
-            var item = document.Items.Find(t => t.Id == id);
-            if (item == null) return;
-            switch (action)
-            {
-                case "complete": item.Completed = !item.Completed; if (item.Completed) item.Pause(); break;
-                case "timer":
-                    if (item.Completed) return;
-                    if (item.TimerStartedAt != null) item.Pause();
-                    else { foreach (var t in document.Items.Where(t => t.TimerStartedAt != null)) { t.Pause(); t.UpdatedAt = Json.Now; } item.TimerStartedAt = Json.Now; }
-                    break;
-                case "delete": document.Items.Remove(item); break;
-            }
-            item.UpdatedAt = Json.Now; Save();
-        }
-        Changed?.Invoke();
-    }
-    public void ClearCompleted() { lock (gate) { document.Items.RemoveAll(t => t.Completed); Save(); } Changed?.Invoke(); }
-    void Save() => Json.AtomicWrite(path, document);
 }

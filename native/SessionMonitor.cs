@@ -29,8 +29,8 @@ sealed class SessionMonitor : IDisposable
     readonly string root;
     readonly CancellationTokenSource stop = new();
     FileSystemWatcher? watcher;
+    readonly SemaphoreSlim signal = new(0);
     volatile bool discover = true;
-    int wake;
     public event Action<TaskState, Usage?>? Changed;
     string signature = "";
     public SessionMonitor(string root) => this.root = root;
@@ -39,8 +39,8 @@ sealed class SessionMonitor : IDisposable
         if (Directory.Exists(root))
         {
             watcher = new(root, "rollout-*.jsonl") { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size, EnableRaisingEvents = true };
-            watcher.Changed += (_, _) => Interlocked.Exchange(ref wake, 1);
-            watcher.Created += (_, _) => { discover = true; Interlocked.Exchange(ref wake, 1); };
+            watcher.Changed += (_, _) => signal.Release();
+            watcher.Created += (_, _) => { discover = true; signal.Release(); };
             watcher.Error += (_, _) => discover = true;
         }
         _ = Task.Run(Loop);
@@ -48,22 +48,19 @@ sealed class SessionMonitor : IDisposable
     async Task Loop()
     {
         var nextDiscovery = DateTime.MinValue;
-        var nextCheck = DateTime.MinValue;
         while (!stop.IsCancellationRequested)
         {
             try
             {
                 var now = DateTime.UtcNow;
-                if (discover || now >= nextDiscovery) { Discover(); discover = false; nextDiscovery = now.AddSeconds(30); }
-                if (Interlocked.Exchange(ref wake, 0) != 0 || now >= nextCheck)
-                {
-                    foreach (var file in files.Values) Read(file);
-                    nextCheck = now.AddSeconds(2.5);
-                    Emit();
-                }
+                if (discover || now >= nextDiscovery) { discover = false; Discover(); nextDiscovery = now.AddSeconds(30); }
+                foreach (var file in files.Values) Read(file);
+                Emit();
             }
             catch (Exception ex) { Diagnostics.Log("session-monitor", ex.Message); }
-            try { await Task.Delay(200, stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
+            // Codex keeps its file open, so Windows may report a write late: look at the lengths too.
+            try { await signal.WaitAsync(2500, stop.Token).ConfigureAwait(false); await Task.Delay(120, stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
+            while (signal.CurrentCount > 0) signal.Wait(0);
         }
     }
     void Discover()
@@ -79,7 +76,6 @@ sealed class SessionMonitor : IDisposable
             var match = Regex.Match(file.Name, @"([0-9a-f-]{36})\.jsonl$", RegexOptions.IgnoreCase);
             files[file.FullName] = new() { Path = file.FullName, SessionId = match.Success ? match.Groups[1].Value : file.Name };
         }
-        Interlocked.Exchange(ref wake, 1);
     }
     void Read(FileState state)
     {
@@ -171,5 +167,5 @@ sealed class SessionMonitor : IDisposable
         signature = next;
         Changed?.Invoke(state, usage);
     }
-    public void Dispose() { stop.Cancel(); watcher?.Dispose(); stop.Dispose(); }
+    public void Dispose() { stop.Cancel(); watcher?.Dispose(); }
 }

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -15,20 +16,18 @@ static class SelfTest
         int checks=0;
         void Check(bool condition,string name) { if(!condition)throw new Exception("Self-test failed: "+name);checks++; }
         var defaults=new Settings();Check(!defaults.CaptureWindowsNotifications&&!defaults.DismissCapturedNotifications,"notification privacy defaults");
-        using(var diagnosticBackend=new Backend(Path.Combine(folder,"diagnostic"),new(){Port=0,ClipboardHistory=false}))
+        using(var fixture=new Backend(Path.Combine(folder,"diagnostic"),new(){Port=0}))
         {
-            diagnosticBackend.Start(true,startApi:false);
-            Check(diagnosticBackend.Agents.Length==1&&diagnosticBackend.Agents[0].ProcessIds.Length==0&&diagnosticBackend.Usage[0].Windows[0].RemainingPercent==77,"isolated diagnostic fixtures");
-            Check(diagnosticBackend.Api.Port==0,"showcase fixture does not open HTTP listener");
+            fixture.Start(true,startApi:false);
+            Check(fixture.Agents.Length==2&&fixture.Agents[0].Id=="codex"&&fixture.UsageOf("codex")!.Windows[0].RemainingPercent==77,"isolated diagnostic fixtures");
+            Check(fixture.Api.Port==0,"showcase fixture does not open HTTP listener");
+            fixture.Scan(new(){["claude"]=Array.Empty<int>()});Check(fixture.Agents.Length==1&&fixture.Agents[0].Id=="claude","a closed agent leaves the island");
+            fixture.Publish(new JsonObject{["source"]="opencode",["type"]="working",["title"]="演示"});Check(fixture.Agents.Length==2&&fixture.Agents[0].Id=="opencode","an agent reporting work through a hook is shown first");
+            fixture.Publish(new JsonObject{["source"]="opencode",["type"]="success",["title"]="演示"});Check(fixture.Agents.Length==1,"and leaves when it is done");
         }
-        var todos=new TodoStore(Path.Combine(folder,"todos.json"));
-        foreach(var existing in todos.Items)todos.Edit(existing.Id,"delete");
-        todos.Create("  测试   待办  "); Check(todos.Items[0].Title=="测试 待办","todo normalization");
-        var first=todos.Items[0];todos.Edit(first.Id,"timer");await Task.Delay(25);Check(todos.Items[0].CurrentElapsed>0,"timer elapsed");
-        todos.Create("第二个任务");var second=Array.Find(todos.Items,t=>t.Id!=first.Id)!;todos.Edit(second.Id,"timer");Check(first.TimerStartedAt==null&&second.TimerStartedAt!=null,"single active timer");
-        todos.Edit(second.Id,"complete");Check(second.Completed&&second.TimerStartedAt==null,"completion stops timer");
-        var restored=new TodoStore(Path.Combine(folder,"todos.json"));Check(restored.Items.Length==2&&Array.Find(restored.Items,t=>t.Id==second.Id)!.Completed,"todo persistence");
-        todos.ClearCompleted();Check(todos.Items.Length==1,"clear completed");
+        Check(ProcessTable.Script(@"""C:\nodejs\node.exe"" C:\npm\node_modules\@google\gemini-cli\dist\index.js")=="gemini"&&ProcessTable.Script(@"node C:\npm\node_modules\@anthropic-ai\claude-code\cli.js")=="claude"&&ProcessTable.Script(@"node D:\work\gemini-notes\server.js")==null,"agents inside node are told apart");
+        var table=ProcessTable.Agents();Check(table.Values.All(ids=>ids.Length>0),"process table reads");
+        var saved=Json.Read<Settings>("""{"clipboardHistory":true,"port":17321,"placement":{"mode":"top","ratio":0.6}}""")!;Check(saved.Placement.Ratio==.6&&Json.Write(saved).Contains("clipboardHistory"),"settings from an older version are kept");
         var sessionRoot=Path.Combine(folder,"sessions");Directory.CreateDirectory(sessionRoot);
         var sessionFile=Path.Combine(sessionRoot,"rollout-test-00000000-0000-0000-0000-000000000001.jsonl");
         File.WriteAllText(sessionFile,"");
@@ -63,11 +62,11 @@ static class SelfTest
             Poll();Check(limits?.Windows.Length==2&&limits.Windows[0].RemainingPercent==33&&!limits.Windows[0].Reset&&limits.Windows[1].RemainingPercent==90.5,"bridge limits mapping");
             Poll(600);Check(limits!.Windows[0].Reset&&!limits.Windows[1].Reset,"bridge marks a passed reset");
         }
-        using var backend=new Backend(folder,new(){Port=0,CaptureWindowsNotifications=false,ClipboardHistory=false});
+        using var backend=new Backend(folder,new(){Port=0});
         backend.Api.Start(0);
         using var http=new HttpClient{BaseAddress=new Uri($"http://127.0.0.1:{backend.Api.Port}"),Timeout=TimeSpan.FromSeconds(5)};
         async Task<JsonNode> Post(string route,JsonNode p) { using var response=await http.PostAsync(route,new StringContent(p.ToJsonString(),Encoding.UTF8,"application/json"));return JsonNode.Parse(await response.Content.ReadAsStringAsync())!; }
-        var health=JsonNode.Parse(await http.GetStringAsync("/health"))!;Check(health.Text("version")=="0.12.2-native","api state");
+        var health=JsonNode.Parse(await http.GetStringAsync("/health"))!;Check(health.Text("version")=="0.13.0-native","api state");
         using(var crossOrigin=new HttpRequestMessage(HttpMethod.Post,"/v1/events"))
         {
             crossOrigin.Headers.Add("Origin","https://example.com");crossOrigin.Content=new StringContent("{}",Encoding.UTF8,"application/json");

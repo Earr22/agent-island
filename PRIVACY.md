@@ -4,13 +4,13 @@ Agent Island is designed as a local-first desktop utility. It has no account sys
 
 ## Data processed locally
 
-### Clipboard history
+### Running agents
 
-Clipboard history is offered as a first-run choice before capture starts. It keeps at most 30 recent text or image entries in process memory, with an approximately 32 MiB history budget and an 8-million-pixel per-image limit. It is not written to disk and is cleared when Agent Island exits. Turning it off from the tray menu also clears the in-memory list. Clearing history does not erase the current Windows clipboard value.
+To show only agents that are running, Agent Island reads the names of running processes every few seconds, and the command line of `node` and `bun` processes, which is where command-line agents run. It uses them to pick an icon and does not store or log them.
 
 ### Codex sessions
 
-When a local Codex session directory is available, Agent Island reads lifecycle records needed to determine whether a task is working or idle. It also reads the current prompt text so the task can be identified in the visible UI. Prompt text is visible by default.
+While Codex is running, Agent Island reads lifecycle records needed to determine whether a task is working or idle. It also reads the current prompt text so the task can be identified in the visible UI. Prompt text is visible by default.
 
 For the quota display, the native application parses local Codex `token_count` records containing the primary and secondary rate-limit windows, usage, remaining percentage, reset time, and record timestamp. These fields are displayed locally and held in process memory. Session files are scanned for relevant records; reasoning records are not parsed or displayed. Agent Island does not upload session or quota data. The previous Electron version also displayed optional Credits, plan, and context-window fields; the native version currently does not.
 
@@ -22,9 +22,9 @@ Off by default. When you install the `agent-island-bridge` plugin and choose its
 
 Windows notification capture is disabled by default. If explicitly enabled, Agent Island can read visible notification fields supplied by the Windows notification API. Removing a captured notification from Windows Notification Center is a separate setting and is also disabled by default.
 
-### Todos and settings
+### Settings
 
-Todos and elapsed timer state are stored in `%APPDATA%\agent-island\todos.json`. The native and previous Electron versions share `%APPDATA%\agent-island\settings.json`. Previously saved feature choices are preserved during migration. Notification capture and removal are off for a fresh installation.
+Version 0.13.0 has no todos or clipboard history; a `todos.json` from an earlier version is left where it is and not read. The native and previous Electron versions share `%APPDATA%\agent-island\settings.json`. Previously saved feature choices are preserved during migration. Notification capture and removal are off for a fresh installation.
 
 ### Local API
 
@@ -32,15 +32,15 @@ The HTTP API binds only to `127.0.0.1:17321` by default; it is not exposed to th
 
 ### Diagnostics
 
-Error logs are written locally under `%LOCALAPPDATA%\AgentIslandNative\diagnostics` unless an output path is supplied. Errors can include local paths, so sanitize logs before sharing. `--self-test` and `--diagnose` use isolated test data and random local ports; diagnostic screenshots use synthetic task/quota fixtures without scanning real Codex sessions, processes, clipboard, or notifications. Reports remain local until explicitly shared.
+Error logs are written locally under `%LOCALAPPDATA%\AgentIslandNative\diagnostics` unless an output path is supplied. Errors can include local paths, so sanitize logs before sharing. `--self-test` and `--diagnose` use isolated test data and random local ports; diagnostic screenshots use synthetic task/quota fixtures without scanning real Codex sessions, processes or notifications. Reports remain local until explicitly shared.
 
-`--render-showcase` renders the native visual tree with synthetic task, quota, todo, and permission-request fixtures in a fresh isolated data folder. It does not capture the desktop, read normal settings or todos, start session/process monitoring, access the clipboard/Windows notifications, or open an HTTP listener. Public demonstration assets are explicitly labeled as simulated data. Temporary frames, reports, and logs remain in the ignored `artifacts/` directory when using the supplied rendering script.
+`--render-showcase` renders the native visual tree with synthetic task, quota, and permission-request fixtures in a fresh isolated data folder. It does not capture the desktop, read normal settings, start session/process monitoring, access Windows notifications, or open an HTTP listener. Public demonstration assets are explicitly labeled as simulated data. Temporary frames, reports, and logs remain in the ignored `artifacts/` directory when using the supplied rendering script.
 
 ## User-triggered outbound actions
 
 The native version removes Send to Notion. Clicking a task can focus its application, launch a Windows application, or open a URL supplied by a local integration. Opening a URL uses the default browser and may contact that destination. The project has no automatic remote content upload.
 
-Agent Island does not otherwise send project, prompt, clipboard, notification, or todo content to a remote service.
+Agent Island does not otherwise send project, prompt, or notification content to a remote service.
 
 ## Reports
 

@@ -27,17 +27,14 @@ static class Program
         if(!owns)return 0;
         var data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"agent-island");
         Settings settings;
-        if(diagnostic){data=Path.Combine(Diagnostics.OutputPath,showcase?"showcase-data-"+Guid.NewGuid().ToString("N"):"test-data");settings=new(){Port=0,AutoHide=false,CaptureWindowsNotifications=false,ClipboardHistory=false,Placement=Diagnostics.ManualUi?new(){Mode="free",X=500,Y=200}:new()};}
+        if(diagnostic){data=Path.Combine(Diagnostics.OutputPath,showcase?"showcase-data-"+Guid.NewGuid().ToString("N"):"test-data");settings=new(){Port=0,AutoHide=false,CaptureWindowsNotifications=false,Placement=Diagnostics.ManualUi?new(){Mode="free",X=500,Y=200}:new()};}
         else {try{settings=Json.Read<Settings>(File.ReadAllText(Path.Combine(data,"settings.json")))??new();}catch{settings=new();}}
         try
         {
             var app=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
-            if(!diagnostic && !settings.PrivacyNoticeSeen)
-            {
-                var choice=MessageBox.Show("灵动岛可在内存中保留最近 30 条剪贴板文字或图片，退出即清空。\n是否启用剪贴板历史？可随时从托盘关闭并清空。","Agent Island · 剪贴板隐私",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No);
-                settings.ClipboardHistory=choice==MessageBoxResult.Yes;settings.PrivacyNoticeSeen=true;
-                Json.AtomicWrite(Path.Combine(data,"settings.json"),settings);
-            }
+            // Drawn by the CPU: a layered window is copied through memory anyway, and this keeps
+            // the graphics driver, several times the size of the island, out of the process.
+            if(!args.Contains("--hardware"))System.Windows.Media.RenderOptions.ProcessRenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
             app.DispatcherUnhandledException+=(_,e)=>{Diagnostics.Log("ui",e.Exception.ToString());};
             var backend=new Backend(data,settings);backend.Start(diagnostic, startApi:!showcase);
             var window=new IslandWindow(backend,diagnostic,showcase);app.Run(window);return showcase?Environment.ExitCode:0;

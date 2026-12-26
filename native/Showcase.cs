@@ -6,7 +6,6 @@ using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -24,19 +23,16 @@ sealed partial class IslandWindow
     {
         try
         {
-            if(!diagnostic || backend.Api.Port!=0 || backend.Settings.ClipboardHistory || backend.Settings.CaptureWindowsNotifications)
+            if(!diagnostic || backend.Api.Port!=0 || backend.Settings.CaptureWindowsNotifications)
                 throw new InvalidOperationException("Showcase must run with isolated, offline diagnostics.");
             var framesPath=Path.Combine(Diagnostics.OutputPath,"frames");
             Directory.CreateDirectory(framesPath);
-            backend.Publish(new JsonObject{["source"]="codex",["type"]="working",["title"]="整理测试用例",["message"]="演示任务 · 检查组件与测试",["silent"]=true});
-            backend.Publish(new JsonObject{["source"]="claude",["type"]="success",["title"]="更新说明已生成",["message"]="演示提醒 · 返回应用查看结果",["silent"]=true});
-            backend.Todos.Create("检查组件测试");
-            backend.Todos.Create("整理发布说明");
-            UpdateData();SwitchPage(0,false);ChangeMode("compact",false);
+            backend.Publish(new JsonObject{["source"]="codex",["type"]="success",["title"]="任务完成",["message"]="演示提醒 · 测试用例已整理",["silent"]=true});
+            UpdateViews();ChangeMode("compact",false);
             int frame=0;
             async Task Scene(string titleZh,string titleEn,string subtitleZh,string subtitleEn,double duration,Action action,string? screenshot=null)
             {
-                action();UpdateData();
+                action();UpdateViews();
                 var frameCount=(int)Math.Round(duration*ShowcaseFps);
                 for(int index=0;index<frameCount;index++)
                 {
@@ -49,10 +45,14 @@ sealed partial class IslandWindow
             }
             await Scene("让 AI 工作状态一直看得见", "Your AI work, always in sight.",
                 "Windows 灵动岛，悬停即可展开。", "A compact Dynamic Island for Windows. Hover to see more.",2,()=>{},"compact");
-            await Scene("额度还剩多少，一眼就知道", "Know your limits before you hit them.",
-                "同时查看 Codex 的 5 小时与每周剩余额度。", "Codex 5-hour and weekly quota windows, together in one glance.",3,()=>ChangeMode("hover"),"quota");
-            await Scene("看见正在运行的任务，也看见需要你处理的事", "See what is running. Know what needs you.",
-                "工作状态与近期 Agent 事件，集中在一个原生面板。", "Work status and recent agent events in one native panel.",3,()=>ChangeMode("workspace"),"work");
+            await Scene("只显示正在运行的 Agent", "Only the agents running right now.",
+                "谁在工作、在做什么、还剩多少额度，一眼看完。", "Who is working, on what, and what is left of each limit.",3,()=>ChangeMode("hover"),"quota");
+            await Scene("任务完成，马上知道", "Know the moment a task is done.",
+                "点一下提醒，直接回到对应的应用。", "Click a notice to jump straight to its app.",3,()=>
+            {
+                var e=backend.Publish(new JsonObject{["source"]="claude",["type"]="success",["title"]="任务完成",["message"]="演示提醒 · 更新说明已生成，返回应用查看结果",["silent"]=true});
+                noticeEvent=e;FillNotice(e);ChangeMode("notice");
+            },"notice");
             Decision? decision=null;bool decisionCardRendered=false;
             await Scene("在灵动岛上处理 Claude Code 授权", "Approve a Claude Code request from the island.",
                 "需配置 Claude Code 权限 Hook；图中请求为模拟数据。", "Requires the Claude Code permission hook. This request is simulated.",3,()=>
@@ -63,19 +63,17 @@ sealed partial class IslandWindow
             await Scene("你的选择会返回 Agent", "Your choice goes back to the agent.",
                 "演示通过界面的实际“允许”按钮回答模拟请求。", "The demo answers the simulated request through the real Allow button.",1,()=>
             {
-                if(decision==null || !rows[0].TryGetValue(decision.Id,out var element) || element is not Border {Child:StackPanel card})
-                    throw new InvalidOperationException("Demo decision card was not rendered.");
-                var buttons=card.Children.OfType<StackPanel>().SelectMany(p=>p.Children.OfType<Button>()).ToArray();
-                var allow=buttons.SingleOrDefault(b=>b.Content?.ToString()=="允许");
-                decisionCardRendered=allow!=null && buttons.Any(b=>b.Content?.ToString()=="拒绝");
-                if(!decisionCardRendered)throw new InvalidOperationException("Demo decision buttons were not rendered.");
-                allow!.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                var buttons=Presses(workspaceCards).ToArray();
+                var allow=buttons.SingleOrDefault(b=>b.Label=="允许");
+                decisionCardRendered=allow!=null && buttons.Any(b=>b.Label=="拒绝");
+                if(decision==null || !decisionCardRendered)throw new InvalidOperationException("Demo decision card was not rendered.");
+                allow!.Invoke();
                 if(decision.Status!="answered" || decision.Choice!="allow")throw new InvalidOperationException("Demo UI response did not reach the decision handler.");
             });
-            await Scene("顺手的小任务，就放在手边", "Keep small tasks close.",
-                "内置待办和单任务计时器，不用再开一个窗口。", "Built-in todos and a single-task timer. No extra window to manage.",2,()=>SwitchPage(1),"todos");
+            await Scene("额度和重置时间都在这里", "Limits and reset times in one place.",
+                "展开面板保留最近的提醒，随时回看。", "The panel keeps recent notices for later.",2,()=>ChangeMode("workspace"),"work");
             await Scene("不需要时收起，需要时展开", "Small when you do not need it.",
-                "保持小巧，等需要处理任务时再展开。", "Expand when it is time to act.",1,()=>ChangeMode("compact"));
+                "静止时只剩一条细线，不占用 CPU。", "At rest it is a thin line that uses no CPU.",1,()=>ChangeMode("hidden"));
             Json.AtomicWrite(Path.Combine(Diagnostics.OutputPath,"showcase-manifest.json"),new
             {
                 syntheticData=true,desktopCaptured=false,sessionMonitoring=false,clipboardRead=false,
@@ -95,27 +93,27 @@ sealed partial class IslandWindow
         var drawing=new DrawingVisual();
         using(var context=drawing.RenderOpen())
         {
-            context.DrawRectangle(IslandMotion.Gradient("#172338","#070B12",115),null,new Rect(0,0,ShowcaseWidth,ShowcaseHeight));
-            context.DrawRoundedRectangle(Brush("#203147"),null,new Rect(52,36,5,23),2,2);
+            context.DrawRectangle(Paint.Gradient("#172338","#070B12",115),null,new Rect(0,0,ShowcaseWidth,ShowcaseHeight));
+            context.DrawRoundedRectangle(Paint.Brush("#203147"),null,new Rect(52,36,5,23),2,2);
             Label("Agent Island · 灵动岛",24,"#F3F6FC",new(71,30),true);
             Label("WINDOWS · 本地优先 / LOCAL-FIRST",12,"#95A6BF",new(891,38));
             Label(titleZh,29,"#F3F6FC",new(52,86),true);
             Label(titleEn,24,"#CCD8ED",new(52,131),true);
             Label(subtitleZh,16,"#A6B6CE",new(52,176));
             Label(subtitleEn,15,"#A6B6CE",new(52,205));
-            context.PushTransform(new TranslateTransform((ShowcaseWidth-CanvasWidth*1.13)/2,252));
+            context.PushTransform(new TranslateTransform((ShowcaseWidth-CanvasWidth*1.13)/2,238));
             context.PushTransform(new ScaleTransform(1.13,1.13));
-            var visual=new VisualBrush(canvas){ViewboxUnits=BrushMappingMode.Absolute,Viewbox=new Rect(0,0,CanvasWidth,CanvasHeight),Stretch=Stretch.Fill};
-            context.DrawRectangle(visual,null,new Rect(0,0,CanvasWidth,CanvasHeight));
+            var visual=new VisualBrush(canvas){ViewboxUnits=BrushMappingMode.Absolute,Viewbox=new Rect(0,0,CanvasWidth,336),Stretch=Stretch.Fill};
+            context.DrawRectangle(visual,null,new Rect(0,0,CanvasWidth,336));
             context.Pop();context.Pop();
             Label("真实中文界面 · 模拟任务与额度 / Actual Chinese UI · Simulated tasks & quotas",12,"#95A6BF",new(52,624));
-            context.DrawLine(new Pen(Brush("#24344A"),1),new(52,651),new(1148,651));
-            Label("工作 Work · 待办 Todos · 剪贴板 Clipboard · 允许 Allow · 拒绝 Deny",12,"#95A6BF",new(52,676));
+            context.DrawLine(new Pen(Paint.Brush("#24344A"),1),new(52,651),new(1148,651));
+            Label("工作中 Working · 空闲 Idle · 任务完成 Done · 允许 Allow · 拒绝 Deny",12,"#95A6BF",new(52,676));
             Label("github.com/Earr22/agent-island",12,"#95A6BF",new(919,676));
             void Label(string text,double size,string color,Point point,bool bold=false)
             {
                 var font=new Typeface(new FontFamily("Segoe UI, Microsoft YaHei UI"),FontStyles.Normal,bold?FontWeights.SemiBold:FontWeights.Normal,FontStretches.Normal);
-                var formatted=new FormattedText(text,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,font,size,Brush(color),1);
+                var formatted=new FormattedText(text,CultureInfo.InvariantCulture,FlowDirection.LeftToRight,font,size,Paint.Brush(color),1);
                 if(formatted.WidthIncludingTrailingWhitespace>ShowcaseWidth-52-point.X)
                     throw new InvalidOperationException("Showcase caption exceeds its layout bounds.");
                 context.DrawText(formatted,point);
