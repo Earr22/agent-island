@@ -94,20 +94,23 @@ sealed partial class IslandWindow
     sealed class AgentRow : Grid
     {
         readonly Image icon = new() { Width = 19, Height = 19, Margin = new(0, 0, 7, 0) };
-        readonly TextBlock name = Paint.Text("", 13.5, "#F6F8FC", true), detail = Paint.Text("", 11.5, "#97A2B6"), none = Paint.Text("暂无额度数据", 11, "#6F7A8E");
+        readonly TextBlock name = Paint.Text("", 13.5, "#F6F8FC", true), detail = Paint.Text("", 11.5, "#97A2B6"), work = Paint.Text("", 11.5, "#97A2B6"), none = Paint.Text("暂无额度数据", 11, "#6F7A8E");
         readonly Ellipse dot = new() { Width = 6, Height = 6, Margin = new(7, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         readonly Meter five, week;
         readonly StackPanel limits = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         readonly Border rule = new() { Height = 1, Background = Paint.Brush("#10FFFFFF"), VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
-        bool ruled, brief;
+        // A row with work to tell gives it a whole line below the limits; on the panel that takes more height.
+        public const double Extra = 12;
+        public static bool Tells(Agent agent) => agent.TaskState is { Tasks.Length: <= 1, Status: "waiting" or "working", Message.Length: > 0 };
+        bool ruled, whole;
         public bool Ruled { set { ruled = value; rule.Visibility = value ? Visibility.Visible : Visibility.Collapsed; Fit(); } }
         // On hover a row is only as tall as what it has to say, with a little air below a rule.
         void Fit()
         {
-            var air = OnHover && ruled ? 3 : 0; RowDefinitions[0].Height = new((OnHover ? brief ? 32 : 28 : 56) + air); copy.Margin = new(0, air, 14, 0); limits.Margin = none.Margin = new(0, air, 0, 0);
-            detail.Visibility = brief ? Visibility.Collapsed : Visibility.Visible;
+            var air = OnHover && ruled ? 3 : 0; RowDefinitions[0].Height = new((OnHover ? whole ? 28 : 32 : whole ? 48 : 56) + air); copy.Margin = new(0, air, 14, 0); limits.Margin = none.Margin = new(0, air, 0, 0);
+            work.Visibility = whole ? Visibility.Visible : Visibility.Collapsed; detail.Visibility = whole || OnHover ? Visibility.Collapsed : Visibility.Visible;
         }
-        public bool Uncut => new FrameworkElement[] { copy, limits, none, detail }.All(part => System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(part) == null);
+        public bool Uncut => new FrameworkElement[] { copy, limits, none, work }.All(part => System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(part) == null);
         public bool OnHover { get; }
         public Agent? Agent { get; private set; }
         public (string Five, string Week) Reading => (five.Reading, week.Reading);
@@ -120,9 +123,8 @@ sealed partial class IslandWindow
             five = new("5h", !onHover); week = new("本周", !onHover) { Margin = new(12, 0, 0, 0) };
             ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             var title = new DockPanel { LastChildFill = false }; title.Children.Add(icon); title.Children.Add(name); title.Children.Add(dot); title.Children.Add(time);
-            copy.Children.Add(title); Children.Add(copy);
-            // On hover the work gets the whole width, below the limits. It is there only while no tasks are listed.
-            if (onHover) { detail.Margin = new(0, 0, 0, 2); SetRow(detail, 1); SetColumnSpan(detail, 2); Children.Add(detail); } else { detail.Margin = new(0, 3, 0, 0); copy.Children.Add(detail); }
+            detail.Margin = new(0, 3, 0, 0); copy.Children.Add(title); copy.Children.Add(detail); Children.Add(copy);
+            work.Margin = new(0, 0, 0, onHover ? 2 : 4); SetRow(work, 1); SetColumnSpan(work, 2); Children.Add(work); // where tasks are listed, when there are several
             SetColumnSpan(rule, 2); Children.Add(rule); limits.Children.Add(five); limits.Children.Add(week); SetColumn(limits, 1); Children.Add(limits); SetColumn(none, 1); Children.Add(none); Fit();
         }
         readonly TextBlock time = Paint.Text("", 10.5, "#75809A");
@@ -130,7 +132,7 @@ sealed partial class IslandWindow
         public double TaskHeight => tasks.Children.Count == 0 ? 0 : tasks.Children.Count * 21 + 5;
         public string[] TaskLabels => tasks.Children.OfType<TaskRow>().Select(t => t.Label).ToArray();
         public string TimeText => time.Text;
-        public double WorkWidth => detail.IsVisible ? detail.ActualWidth : 0;
+        public double WorkWidth => work.IsVisible ? work.ActualWidth : 0;
         // Several conversations get a line each; a single one is told by the row itself.
         void ShowTasks(TaskLine[] lines, int most)
         {
@@ -141,7 +143,7 @@ sealed partial class IslandWindow
             if (hidden > 0) { var more = Paint.Text($"还有 {hidden} 个任务", 10.5, "#75809A"); more.Margin = new(26, OnHover ? 1 : 2, 0, OnHover ? 2 : 3); tasks.Children.Add(more); }
             tasks.Margin = new(0, 0, 0, tasks.Children.Count == 0 ? 0 : OnHover ? 3 : 5);
         }
-        public void Show(Agent agent, Usage? usage, int most)
+        public void Show(Agent agent, Usage? usage, int most, bool broad)
         {
             if (Agent?.Id != agent.Id) icon.Source = AgentIcons.Get(agent.Id);
             Agent = agent; name.Text = agent.Label;
@@ -150,9 +152,9 @@ sealed partial class IslandWindow
             detail.Text = state.Status switch { "waiting" => "等待你处理" + (state.Message.Length > 0 ? " · " + state.Message : ""), "working" => state.Message.Length > 0 ? state.Message : "工作中", _ => reports ? "空闲" : "运行中" };
             if (state.Tasks.Length > 1) detail.Text = state.Tasks.Count(t => t.Status == "waiting") is > 0 and var asking ? $"{state.Tasks.Length} 个任务，{asking} 个等你" : $"{state.Tasks.Length} 个任务进行中";
             time.Text = state.Tasks.Length == 1 && state.Status == "working" ? Elapsed(state.Tasks[0].Since) : "";
-            // Without a message, or with the tasks listed below, one line says it all.
-            brief = OnHover && (state.Tasks.Length > 1 || state.Status is not ("waiting" or "working") || state.Message.Length == 0); Fit();
-            if (brief) time.Text = state.Tasks.Length > 1 ? $"{state.Tasks.Length} 个任务" : detail.Text + (time.Text.Length > 0 ? " · " + time.Text : "");
+            work.Text = detail.Text; whole = broad && Tells(agent); Fit();
+            // On hover, nothing to tell or tasks listed below: one line says it all.
+            if (OnHover && !whole) time.Text = state.Tasks.Length > 1 ? $"{state.Tasks.Length} 个任务" : detail.Text + (time.Text.Length > 0 ? " · " + time.Text : "");
             time.Margin = new(time.Text.Length > 0 ? 7 : 0, 1, 0, 0); ShowTasks(state.Tasks, most);
             var windows = usage?.Windows; limits.Visibility = windows == null ? Visibility.Collapsed : Visibility.Visible; none.Visibility = windows == null ? Visibility.Visible : Visibility.Collapsed;
             five.Show(windows?.FirstOrDefault(w => w.Id == "primary")); week.Show(windows?.FirstOrDefault(w => w.Id == "secondary"));
@@ -204,17 +206,19 @@ sealed partial class IslandWindow
         dragGrip.Child = new Border { Width = 32, Height = 3, CornerRadius = new(1.5), Background = Paint.Brush("#3DFFFFFF"), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         var stack = new StackPanel { Margin = new(0, 14, 0, 10) }; stack.Children.Add(workspaceStand); stack.Children.Add(workspaceCards); stack.Children.Add(workspaceMachine);
         workspaceMachine.Cursor = Cursors.Hand; workspaceMachine.ToolTip = "点击打开任务管理器"; workspaceMachine.MouseLeftButtonUp += (_, e) => { e.Handled = true; Jump(new(Array.Empty<string>(), Url: "taskmgr.exe")); };
-        var header = new DockPanel { Margin = new(20, 8, 12, 4) }; clearEvents = new Press("清空", backend.ClearEvents) { Padding = new(8, 2, 8, 3), CornerRadius = new(7), Background = Brushes.Transparent }; ((TextBlock)clearEvents.Child).FontSize = 11; ((TextBlock)clearEvents.Child).Foreground = Paint.Brush("#8E99AD"); ((TextBlock)clearEvents.Child).FontWeight = FontWeights.Normal; DockPanel.SetDock(clearEvents, Dock.Right); header.Children.Add(clearEvents); header.Children.Add(recentHeader); stack.Children.Add(header);
+        header.Margin = new(20, 8, 12, 4); clearEvents = new Press("清空", backend.ClearEvents) { Padding = new(8, 2, 8, 3), CornerRadius = new(7), Background = Brushes.Transparent }; ((TextBlock)clearEvents.Child).FontSize = 11; ((TextBlock)clearEvents.Child).Foreground = Paint.Brush("#8E99AD"); ((TextBlock)clearEvents.Child).FontWeight = FontWeights.Normal; DockPanel.SetDock(clearEvents, Dock.Right); header.Children.Add(clearEvents); header.Children.Add(recentHeader); stack.Children.Add(header);
         events = new ScrollViewer { Content = workspaceEvents, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxHeight = 178, Focusable = false };
         // The list fades out where it goes on.
         var fade = new Border { Height = 26, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false, Background = Paint.Gradient("#000B0C0F", "#0B0C0F") }; events.ScrollChanged += (_, _) => fade.Visibility = events.ScrollableHeight - events.VerticalOffset > 2 ? Visibility.Visible : Visibility.Collapsed;
-        var list = new Grid(); list.Children.Add(events); list.Children.Add(fade); stack.Children.Add(list);
+        list.Children.Add(events); list.Children.Add(fade); stack.Children.Add(list);
         statusText.Margin = new(20, 4, 20, 0); statusText.Visibility = Visibility.Collapsed; stack.Children.Add(statusText);
         statusTimer.Tick += (_, _) => { statusTimer.Stop(); statusText.Visibility = Visibility.Collapsed; if (mode == "workspace") ChangeMode(mode); };
         sheet.Children.Add(stack); sheet.Children.Add(dragGrip);
         compactView = new() { Root = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = compactLine, Padding = new(10, 0, 13, 0) } };
         hoverView = new() { Root = hoverRoot }; noticeView = new() { Root = card }; workspaceView = new() { Root = sheet };
     }
+    readonly DockPanel header = new();
+    readonly Grid list = new();
     Press clearEvents = null!;
     ScrollViewer events = null!;
 
@@ -239,6 +243,7 @@ sealed partial class IslandWindow
     }
     // The computer's own line is read when a card opens and while it stays open, never at rest.
     int taskLines;
+    bool broad;
     void Glance()
     {
         var machine = backend.Machine; hoverMachine.Show(machine); workspaceMachine.Show(machine);
@@ -273,7 +278,7 @@ sealed partial class IslandWindow
             foreach (var row in rows) list.Children.Add(row);
             if (rows.Count == 0) { var alone = Paint.Text("现在没有正在运行的 Agent", 12.5, "#B4BDCD"); alone.Margin = onHover ? new(0, 9, 0, 9) : new(0, 15, 0, 15); list.Children.Add(alone); }
         }
-        for (var i = 0; i < shown.Length; i++) { rows[i].Show(shown[i], backend.UsageOf(shown[i].Id), lines); rows[i].Ruled = i > 0; if (shown[i].TaskState.Tasks.Length > 1) lines = Math.Max(0, lines - shown[i].TaskState.Tasks.Length); }
+        for (var i = 0; i < shown.Length; i++) { rows[i].Show(shown[i], backend.UsageOf(shown[i].Id), lines, onHover || broad); rows[i].Ruled = i > 0; if (shown[i].TaskState.Tasks.Length > 1) lines = Math.Max(0, lines - shown[i].TaskState.Tasks.Length); }
     }
     void FillCompact(Agent[] agents, bool waiting)
     {
@@ -296,11 +301,15 @@ sealed partial class IslandWindow
     }
     void FillWorkspace(Agent[] agents, Decision[] pending)
     {
-        var spare = 366 - (pending.Length > 0 ? 0 : 36) - 56 * Math.Clamp(agents.Length, 1, 4) - 122 * pending.Length; // height left for tasks and the list
-        taskLines = Math.Clamp((spare - 75) / 21, 0, 6); FillRows(workspaceStand.List, workspaceRows, agents, false, taskLines); workspaceMachine.Visibility = pending.Length > 0 ? Visibility.Collapsed : Visibility.Visible; // a question comes first
         workspaceCards.Children.Clear(); foreach (var decision in pending) workspaceCards.Children.Add(DecisionCard(decision));
+        workspaceCards.Measure(new(CardWidth, double.PositiveInfinity)); workspaceMachine.Visibility = pending.Length > 0 ? Visibility.Collapsed : Visibility.Visible; // a question comes first
+        // The height left for tasks and the list. Without room for the list, its header goes too and leaves 32 more.
+        var spare = 366 - (pending.Length > 0 ? workspaceCards.DesiredSize.Height : 36) - 56 * Math.Clamp(agents.Length, 1, 4); var extra = AgentRow.Extra * agents.Take(4).Count(AgentRow.Tells);
+        broad = spare >= 40 ? spare - extra >= 40 : spare + 32 - extra >= 0; if (broad) spare -= extra;
+        taskLines = (int)Math.Clamp((spare - 75) / 21, 0, 6); FillRows(workspaceStand.List, workspaceRows, agents, false, taskLines);
         var recent = backend.Recent; workspaceEvents.Children.Clear(); foreach (var e in recent) workspaceEvents.Children.Add(EventRow(e));
-        events.MaxHeight = Math.Clamp(spare - workspaceRows.Sum(r => r.TaskHeight), 70, 178); // the list gives way to what matters more
+        var room = spare - workspaceRows.Sum(r => r.TaskHeight); header.Visibility = list.Visibility = room >= 40 ? Visibility.Visible : Visibility.Collapsed;
+        events.MaxHeight = Math.Clamp(room, 40, 178); // the list gives way to what matters more
         recentHeader.Text = recent.Length == 0 ? "还没有新的提醒" : "最近"; clearEvents.Visibility = recent.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
     Border DecisionCard(Decision decision)

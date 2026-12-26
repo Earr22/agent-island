@@ -144,12 +144,14 @@ sealed partial class IslandWindow : Window
         noticeEvent = e; noticeUntil = DateTime.UtcNow.AddSeconds(e.Type is "warning" or "error" ? 10 : 6); FillNotice(e);
         ChangeMode("notice"); RestSoon((int)(noticeUntil - DateTime.UtcNow).TotalMilliseconds);
     }
+    double natural; // what the open card would like to be, before the canvas limits it
     Size SizeOf(string next)
     {
         if (next == "hidden") return Side ? new(4, 56) : new(56, 4);
         var root = (next switch { "hover" => hover, "notice" => notice, "workspace" => workspace, _ => compact }).Root;
         // A layout pass, not a bare Measure: rows just added deep inside have to be counted.
         root.Width = next == "compact" ? double.NaN : CardWidth; root.Height = double.NaN; UpdateLayout();
+        natural = root.DesiredSize.Height;
         if (next == "compact") return Side ? new(40, Math.Max(56, Math.Ceiling(root.DesiredSize.Height))) : new(Math.Max(56, Math.Ceiling(root.DesiredSize.Width)), 36);
         return new(CardWidth, Math.Clamp(Math.Ceiling(root.DesiredSize.Height), 44, CanvasHeight - 2 * EdgeGap));
     }

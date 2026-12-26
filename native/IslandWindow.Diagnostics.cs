@@ -58,13 +58,14 @@ sealed partial class IslandWindow
             Check("computer-line-is-complete", hoverMachine.Text == "内存剩 1.6 GB|占用 Edge 3.2 · 微信 1.1 GB" && hoverMachine.Complete);
             hoverMachine.Show(new Machine(.8, 16, 8, 18, false)); UpdateLayout(); Capture("hover-battery"); Check("battery-shows-when-unplugged", hoverMachine.Text.EndsWith("电量 18%") && hoverMachine.Complete);
             var began = DateTime.UtcNow.AddMinutes(-12.5); TaskLine Line(int n, string status = "working", bool known = true) => new("t" + n, "项目" + n, "第 " + n + " 项任务的说明文字，长到需要省略才放得下", status, known ? began.AddMinutes(n) : null);
-            Running("claude"); backend.Pretend(Line(1)); ChangeMode("hover"); await Settled(); Capture("hover-task"); var low = targetRect.Height <= 82; Check("work-has-the-whole-line", hoverRows[0].WorkWidth >= 295 && hoverRows[0].Uncut); Check("single-task-shows-its-time", hoverRows[0].TimeText == "11 分钟" && hoverRows[0].TaskLabels.Length == 0);
+            Running("claude"); backend.Pretend(Line(1)); ChangeMode("workspace"); await Settled(); Capture("workspace-task"); Check("panel-work-has-the-whole-line", workspaceRows[0].WorkWidth >= 295 && workspaceRows[0].Uncut && natural <= CanvasHeight - 2 * EdgeGap + .5);
+            ChangeMode("hover"); await Settled(); Capture("hover-task"); var low = targetRect.Height <= 82; Check("work-has-the-whole-line", hoverRows[0].WorkWidth >= 295 && hoverRows[0].Uncut); Check("single-task-shows-its-time", hoverRows[0].TimeText == "11 分钟" && hoverRows[0].TaskLabels.Length == 0);
             backend.Pretend(Line(1, "waiting"), Line(2), Line(3, known: false)); await Settled(); ChangeMode("hover"); await Settled(); Capture("hover-tasks");
             Check("parallel-tasks-get-a-line-each", hoverRows[0].TaskLabels.SequenceEqual(new[] { "项目1|等你处理", "项目2|10 分钟", "项目3|" }) && hoverStand.Pet.HasActiveClocks);
             Check("hover-card-is-low-and-whole", low && targetRect.Height <= 134 && targetRect.Width == CardWidth && hoverRows.All(r => r.Uncut));
-            ChangeMode("workspace"); await Settled(); Capture("workspace-tasks"); Check("tasks-and-list-fit-the-panel", workspaceRows[0].TaskLabels.Length == 3 && workspace.Root.DesiredSize.Height <= CanvasHeight - 2 * EdgeGap + .5);
+            ChangeMode("workspace"); await Settled(); Capture("workspace-tasks"); Check("tasks-and-list-fit-the-panel", workspaceRows[0].TaskLabels.Length == 3 && natural <= CanvasHeight - 2 * EdgeGap + .5);
             Running("claude", "codex", "gemini", "workbuddy"); backend.Pretend(Enumerable.Range(1, 9).Select(n => Line(n)).ToArray()); await Settled(); ChangeMode("hover"); await Settled(); Capture("hover-many"); Check("many-tasks-are-summed-up", hoverRows.Single(r => r.Agent!.Id == "claude").TaskLabels.Length == 5 && targetRect.Bottom <= CanvasHeight - EdgeGap + .5);
-            ChangeMode("workspace"); await Settled(); Capture("workspace-many"); Check("many-tasks-still-fit-the-panel", workspace.Root.DesiredSize.Height <= CanvasHeight - 2 * EdgeGap + .5);
+            ChangeMode("workspace"); await Settled(); Capture("workspace-many"); Check("many-tasks-still-fit-the-panel", natural <= CanvasHeight - 2 * EdgeGap + .5);
             backend.Pretend(); Running("codex", "claude"); ChangeMode("hover"); await Settled();
             Check("every-agent-has-its-own-icon", AgentCatalog.Kinds.Select(k => AgentIcons.Get(k.Id)).Append(AgentIcons.Get("system")).Append(AgentIcons.Get("anything")).Distinct().Count() == AgentCatalog.Kinds.Length + 2);
             await Measure("close", () => ChangeMode("hidden")); Capture("line");
@@ -96,7 +97,7 @@ sealed partial class IslandWindow
             var decision = backend.Ask(new JsonObject { ["source"] = "claude", ["title"] = "Bash 需要授权", ["message"] = "npm test", ["silent"] = true }); UpdateViews(); ChangeMode("workspace"); await Settled(); Capture("decision");
             var allow = Presses(workspaceCards).FirstOrDefault(p => p.Label == "允许"); Check("decision-card-has-buttons", allow != null && Presses(workspaceCards).Any(p => p.Label == "拒绝")); allow?.Invoke(); Check("decision-answer-returns", decision.Choice == "allow");
             Running("claude", "codex", "gemini", "workbuddy"); var crowded = backend.Ask(new JsonObject { ["source"] = "claude", ["title"] = "Bash 需要授权", ["message"] = "npm test", ["silent"] = true }); UpdateViews(); ChangeMode("workspace"); await Settled(); Capture("workspace-crowded");
-            Check("crowded-workspace-still-fits", workspace.Root.DesiredSize.Height <= CanvasHeight - 2 * EdgeGap + .5); backend.Respond(crowded.Id, "deny"); Running("codex", "claude");
+            Check("crowded-workspace-still-fits", natural <= CanvasHeight - 2 * EdgeGap + .5); backend.Respond(crowded.Id, "deny"); Running("codex", "claude");
             ChangeMode("hidden", false); Check("transparent-canvas-has-no-hit-target", VisualTreeHelper.HitTest(canvas, new Point(1, CanvasHeight - 1)) == null);
             Check("hot-zone-reaches-the-screen-edge", InputHitTest(new Point(targetRect.X + targetRect.Width / 2, 0)) == hotZone);
             hotZone.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = MouseEnterEvent }); Check("hot-zone-opens-the-card", mode == "hover");

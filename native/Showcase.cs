@@ -18,6 +18,7 @@ sealed partial class IslandWindow
 {
     readonly bool showcase;
     const int ShowcaseWidth=1200, ShowcaseHeight=720, ShowcaseFps=12;
+    const double ShowcaseRoom=364, ShowcaseScale=380/ShowcaseRoom; // how much of the canvas is shown, and how large
 
     async Task RunShowcase()
     {
@@ -101,11 +102,11 @@ sealed partial class IslandWindow
             Label(titleEn,24,"#CCD8ED",new(52,131),true);
             Label(subtitleZh,16,"#A6B6CE",new(52,176));
             Label(subtitleEn,15,"#A6B6CE",new(52,205));
-            context.PushTransform(new TranslateTransform((ShowcaseWidth-CanvasWidth*1.13)/2,238));
-            context.PushTransform(new ScaleTransform(1.13,1.13));
-            if(targetRect.Bottom>336)throw new InvalidOperationException("Showcase card is cut off.");
-            var visual=new VisualBrush(canvas){ViewboxUnits=BrushMappingMode.Absolute,Viewbox=new Rect(0,0,CanvasWidth,336),Stretch=Stretch.Fill};
-            context.DrawRectangle(visual,null,new Rect(0,0,CanvasWidth,336));
+            context.PushTransform(new TranslateTransform((ShowcaseWidth-CanvasWidth*ShowcaseScale)/2,238));
+            context.PushTransform(new ScaleTransform(ShowcaseScale,ShowcaseScale));
+            if(targetRect.Bottom>ShowcaseRoom)throw new InvalidOperationException("Showcase card is cut off.");
+            var visual=new VisualBrush(canvas){ViewboxUnits=BrushMappingMode.Absolute,Viewbox=new Rect(0,0,CanvasWidth,ShowcaseRoom),Stretch=Stretch.Fill};
+            context.DrawRectangle(visual,null,new Rect(0,0,CanvasWidth,ShowcaseRoom));
             context.Pop();context.Pop();
             Label("真实中文界面 · 模拟任务与额度 / Actual Chinese UI · Simulated tasks & quotas",12,"#95A6BF",new(52,624));
             context.DrawLine(new Pen(Paint.Brush("#24344A"),1),new(52,651),new(1148,651));
