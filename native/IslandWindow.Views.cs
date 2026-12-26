@@ -17,7 +17,7 @@ sealed partial class IslandWindow
 {
     readonly List<AgentRow> hoverRows = new(), workspaceRows = new();
     readonly StackPanel compactLine = new(), workspaceCards = new(), workspaceEvents = new();
-    readonly Stand hoverStand = new(), workspaceStand = new();
+    readonly Stand hoverStand = new(62, 1.6), workspaceStand = new(80, 1.85);
     readonly MachineStrip hoverMachine = new(false), workspaceMachine = new(true);
     readonly PixelCompanion compactPet = new(.95), noticePet = new(1.7);
     readonly TextBlock compactText = Paint.Text("", 11.5, "#E9EDF6", true), recentHeader = Paint.Text("最近", 11, "#7F8A9E");
@@ -33,12 +33,12 @@ sealed partial class IslandWindow
     // first agent is doing. The agents line up beside it.
     sealed class Stand : Grid
     {
-        public const double Width0 = 80;
-        public PixelCompanion Pet { get; } = new(1.85);
+        public double Place { get; }
+        public PixelCompanion Pet { get; }
         public StackPanel List { get; } = new() { VerticalAlignment = VerticalAlignment.Center };
-        public Stand()
+        public Stand(double place, double size)
         {
-            ColumnDefinitions.Add(new() { Width = new(Width0) }); ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+            Place = place; Pet = new(size); ColumnDefinitions.Add(new() { Width = new(place) }); ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
             Pet.HorizontalAlignment = HorizontalAlignment.Center; Pet.VerticalAlignment = VerticalAlignment.Center; Children.Add(Pet); SetColumn(List, 1); Children.Add(List);
         }
         public void Play(Agent? lead, bool visible) => Pet.SetState(lead?.TaskState.Status is "waiting" or "working" ? lead.TaskState.Status : "idle", visible);
@@ -50,12 +50,14 @@ sealed partial class IslandWindow
         static readonly Brush Plain = Paint.Brush("#C3CCDD"), Low = Paint.Brush("#FFC46B");
         public string Text => string.Join("|", new[] { memory, top, battery }.Where(t => t.Visibility == Visibility.Visible).Select(t => t.Text));
         public bool Complete => new[] { memory, top, battery }.All(t => t.Visibility != Visibility.Visible || t.ActualWidth >= new FormattedText(t.Text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new(t.FontFamily, t.FontStyle, t.FontWeight, t.FontStretch), t.FontSize, Brushes.White, null, TextFormattingMode.Display, 1).Width - 1);
+        readonly bool boxed;
         public MachineStrip(bool boxed)
         {
+            this.boxed = boxed;
             var line = new DockPanel(); Child = line;
             if (boxed) { Background = Paint.Brush("#0BFFFFFF"); CornerRadius = new(10); Margin = new(10, 6, 10, 0); Padding = new(10, 6, 10, 7); }
-            else { BorderBrush = Paint.Brush("#12FFFFFF"); BorderThickness = new(0, 1, 0, 0); Margin = new(0, 5, 20, 0); Padding = new(0, 6, 0, 2); }
-            foreach (var (text, side, margin) in new[] { (memory, Dock.Left, new Thickness(0, 0, 14, 0)), (battery, Dock.Right, new Thickness(12, 0, 0, 0)) }) { DockPanel.SetDock(text, side); text.Margin = margin; line.Children.Add(text); }
+            else { BorderBrush = Paint.Brush("#12FFFFFF"); BorderThickness = new(0, 1, 0, 0); Margin = new(0, 5, 16, 0); Padding = new(0, 6, 0, 2); }
+            foreach (var (text, side, margin) in new[] { (memory, Dock.Left, new Thickness(0, 0, boxed ? 14 : 10, 0)), (battery, Dock.Right, new Thickness(12, 0, 0, 0)) }) { DockPanel.SetDock(text, side); text.Margin = margin; line.Children.Add(text); }
             line.Children.Add(top);
         }
         public void Show(Machine machine)
@@ -64,7 +66,7 @@ sealed partial class IslandWindow
             // Plugged in, the battery is no news.
             battery.Text = $"电量 {machine.Battery}%"; battery.Visibility = machine.PluggedIn ? Visibility.Collapsed : Visibility.Visible; battery.Foreground = machine.Battery <= 20 ? Low : Plain;
         }
-        public void Show(Load[] heaviest) => top.Text = heaviest.Length == 0 ? "" : "占用 " + string.Join(" · ", heaviest.Select(h => $"{h.Name} {h.Size:0.0}")) + " GB";
+        public void Show(Load[] heaviest) => top.Text = heaviest.Length == 0 ? "" : (boxed ? "占用 " : "") + string.Join(" · ", heaviest.Take(boxed || battery.Visibility != Visibility.Visible ? 2 : 1).Select(h => $"{h.Name} {h.Size:0.0}")) + " GB";
     }
     // One conversation of an agent that has several at work.
     sealed class TaskRow : Grid
@@ -73,10 +75,10 @@ sealed partial class IslandWindow
         readonly TextBlock project = Paint.Text("", 11.5, "#DCE3F0"), text = Paint.Text("", 11, "#8792A7"), time = Paint.Text("", 10.5, "#75809A");
         static readonly Brush Working = Paint.Brush("#5FE3A8"), Waiting = Paint.Brush("#FFC46B"), Quiet = Paint.Brush("#75809A");
         public string Label => $"{project.Text}|{time.Text}";
-        public TaskRow()
+        public TaskRow(bool narrow)
         {
-            Height = 21; ColumnDefinitions.Add(new() { Width = new(26) }); ColumnDefinitions.Add(new() { Width = GridLength.Auto }); ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-            project.MaxWidth = 110; project.Margin = new(0, 0, 8, 0); time.Margin = new(10, 0, 0, 0);
+            Height = 21; ColumnDefinitions.Add(new() { Width = new(narrow ? 19 : 26) }); if (narrow) dot.Margin = new(5, 1, 0, 0); ColumnDefinitions.Add(new() { Width = GridLength.Auto }); ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            project.MaxWidth = narrow ? 84 : 110; project.Margin = new(0, 0, 8, 0); time.Margin = new(10, 0, 0, 0);
             SetColumn(project, 1); SetColumn(text, 2); SetColumn(time, 3); foreach (var part in new UIElement[] { dot, project, text, time }) Children.Add(part);
         }
         public void Show(TaskLine task)
@@ -108,11 +110,11 @@ sealed partial class IslandWindow
         public double Shown { set { five.Shown = value; week.Shown = value; } }
         public AgentRow(bool onHover)
         {
-            OnHover = onHover; Background = Brushes.Transparent; Margin = new(0, 0, 20, 0); Tall = onHover ? 48 : 56; RowDefinitions.Add(new() { Height = new(Tall) }); RowDefinitions.Add(new() { Height = GridLength.Auto }); SetRow(tasks, 1); SetColumnSpan(tasks, 2); Children.Add(tasks);
-            five = new("5h", !onHover); week = new("本周", !onHover) { Margin = new(12, 0, 0, 0) };
+            OnHover = onHover; Background = Brushes.Transparent; Margin = new(0, 0, onHover ? 16 : 20, 0); Tall = onHover ? 48 : 56; RowDefinitions.Add(new() { Height = new(Tall) }); RowDefinitions.Add(new() { Height = GridLength.Auto }); SetRow(tasks, 1); SetColumnSpan(tasks, 2); Children.Add(tasks);
+            five = new("5h", !onHover, onHover ? 48 : 66); week = new(onHover ? "周" : "本周", !onHover, onHover ? 48 : 66) { Margin = new(onHover ? 9 : 12, 0, 0, 0) };
             ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); ColumnDefinitions.Add(new() { Width = GridLength.Auto });
             var title = new DockPanel { LastChildFill = false }; title.Children.Add(icon); title.Children.Add(name); title.Children.Add(dot); title.Children.Add(time);
-            var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 14, 0) }; copy.Children.Add(title); detail.Margin = new(0, 3, 0, 0); copy.Children.Add(detail); Children.Add(copy);
+            var copy = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, onHover ? 10 : 14, 0) }; copy.Children.Add(title); detail.Margin = new(0, 3, 0, 0); copy.Children.Add(detail); Children.Add(copy);
             SetColumnSpan(rule, 2); Children.Add(rule); limits.Children.Add(five); limits.Children.Add(week); SetColumn(limits, 1); Children.Add(limits); SetColumn(none, 1); Children.Add(none);
         }
         readonly TextBlock time = Paint.Text("", 10.5, "#75809A");
@@ -120,15 +122,16 @@ sealed partial class IslandWindow
         public double Tall { get; }
         public double TaskHeight => tasks.Children.Count == 0 ? 0 : tasks.Children.Count * 21 + 5;
         public string[] TaskLabels => tasks.Children.OfType<TaskRow>().Select(t => t.Label).ToArray();
-        public string TimeText => time.Text;
+        public string TimeText => OnHover ? detail.Text : time.Text;
+        public bool NameFits => name.ActualWidth + dot.ActualWidth > 0 && dot.TranslatePoint(new(dot.ActualWidth, 0), this).X <= ColumnDefinitions[0].ActualWidth;
         // Several conversations get a line each; a single one is told by the row itself.
         void ShowTasks(TaskLine[] lines, int most)
         {
             var several = lines.Length > 1 ? lines.Take(lines.Length > most ? Math.Max(0, most - 1) : most).ToArray() : Array.Empty<TaskLine>(); var hidden = lines.Length > 1 ? lines.Length - several.Length : 0; if (several.Length == 0) hidden = 0;
             while (tasks.Children.Count > several.Length) tasks.Children.RemoveAt(tasks.Children.Count - 1);
-            while (tasks.Children.Count < several.Length) tasks.Children.Add(new TaskRow());
+            while (tasks.Children.Count < several.Length) tasks.Children.Add(new TaskRow(OnHover));
             for (var i = 0; i < several.Length; i++) ((TaskRow)tasks.Children[i]).Show(several[i]);
-            if (hidden > 0) { var more = Paint.Text($"还有 {hidden} 个任务", 10.5, "#75809A"); more.Margin = new(26, 2, 0, 3); tasks.Children.Add(more); }
+            if (hidden > 0) { var more = Paint.Text($"还有 {hidden} 个任务", 10.5, "#75809A"); more.Margin = new(OnHover ? 19 : 26, 2, 0, 3); tasks.Children.Add(more); }
             tasks.Margin = new(0, 0, 0, tasks.Children.Count > 0 ? 5 : 0);
         }
         public void Show(Agent agent, Usage? usage, int most)
@@ -139,7 +142,9 @@ sealed partial class IslandWindow
             dot.Fill = Paint.Brush(state.Status switch { "waiting" => "#FFC46B", "working" => "#5FE3A8", _ => "#4B5567" });
             detail.Text = state.Status switch { "waiting" => "等待你处理" + (state.Message.Length > 0 ? " · " + state.Message : ""), "working" => state.Message.Length > 0 ? state.Message : "工作中", _ => reports ? "空闲" : "运行中" };
             if (state.Tasks.Length > 1) detail.Text = state.Tasks.Count(t => t.Status == "waiting") is > 0 and var asking ? $"{state.Tasks.Length} 个任务，{asking} 个等你" : $"{state.Tasks.Length} 个任务进行中";
-            time.Text = state.Tasks.Length == 1 && state.Status == "working" ? Elapsed(state.Tasks[0].Since) : ""; time.Margin = new(time.Text.Length > 0 ? 7 : 0, 1, 0, 0); ShowTasks(state.Tasks, most);
+            var lasted = state.Tasks.Length == 1 && state.Status == "working" ? Elapsed(state.Tasks[0].Since) : "";
+            if (OnHover && lasted.Length > 0) { detail.Text = lasted + " · " + detail.Text; lasted = ""; } // no room beside the name
+            time.Text = lasted; time.Margin = new(time.Text.Length > 0 ? 7 : 0, 1, 0, 0); ShowTasks(state.Tasks, most);
             var windows = usage?.Windows; limits.Visibility = windows == null ? Visibility.Collapsed : Visibility.Visible; none.Visibility = windows == null ? Visibility.Visible : Visibility.Collapsed;
             five.Show(windows?.FirstOrDefault(w => w.Id == "primary")); week.Show(windows?.FirstOrDefault(w => w.Id == "secondary"));
         }
@@ -178,7 +183,7 @@ sealed partial class IslandWindow
 
         // On a notice the companion holds up the icon of whoever sent it.
         var card = new Grid { Background = Brushes.Transparent, Cursor = Cursors.Hand };
-        card.ColumnDefinitions.Add(new() { Width = new(Stand.Width0) }); card.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); card.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); card.ColumnDefinitions.Add(new() { Width = new(20) });
+        card.ColumnDefinitions.Add(new() { Width = new(workspaceStand.Place) }); card.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); card.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); card.ColumnDefinitions.Add(new() { Width = new(20) });
         var sender = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }; sender.Children.Add(noticePet);
         sender.Children.Add(new Border { Child = noticeIcon, Padding = new(2), CornerRadius = new(7), Background = Paint.Brush("#101217"), HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new(0, 0, -10, -5) }); card.Children.Add(sender);
         var headingLine = new Grid { HorizontalAlignment = HorizontalAlignment.Left }; headingLine.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) }); headingLine.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); headingLine.Children.Add(noticeTitle); Grid.SetColumn(noticeDot, 1); headingLine.Children.Add(noticeDot);

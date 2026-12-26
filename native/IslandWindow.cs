@@ -17,7 +17,7 @@ namespace AgentIsland;
 // a timer while it rests: the pointer, a file, a hook or a notification wakes it.
 sealed partial class IslandWindow : Window
 {
-    const double CanvasWidth = 456, CanvasHeight = 440, CardWidth = 400, EdgeGap = 8;
+    const double CanvasWidth = 456, CanvasHeight = 440, CardWidth = 400, HoverWidth = 300, EdgeGap = 8;
     sealed class View
     {
         public required FrameworkElement Root;
@@ -36,7 +36,7 @@ sealed partial class IslandWindow : Window
     readonly Border hotZone = new() { Background = Paint.Brush("#01000000") };
     readonly View compact, hover, notice, workspace;
     readonly View[] views;
-    readonly Spring x = new(), y = new(), width = new(56), height = new(4), radius = new(2), light = new(30), rest = new(1);
+    readonly Spring x = new(), y = new(), width = new(56), height = new(4), radius = new(2), light = new(30), aside = new(40), rest = new(1);
     readonly Spring[] outline;
     readonly DispatcherTimer leave = new(), settle = new(), foregroundChanged = new() { Interval = TimeSpan.FromMilliseconds(350) };
     readonly Tray? tray;
@@ -72,7 +72,7 @@ sealed partial class IslandWindow : Window
         views = new[] { compact, hover, notice, workspace };
         foreach (var view in views) { view.Root.Opacity = 0; view.Root.IsHitTestVisible = false; view.Root.RenderTransform = view.Move; stage.Children.Add(view.Root); }
         foreach (var element in shadow.Prepend<UIElement>(hotZone).Concat(new UIElement[] { body, tint, stage })) canvas.Children.Add(element);
-        Content = canvas; outline = new[] { x, y, width, height, radius, light };
+        Content = canvas; outline = new[] { x, y, width, height, radius, light, aside };
 
         foreach (var surface in new UIElement[] { compact.Root, hover.Root, notice.Root, dragGrip })
         {
@@ -149,9 +149,9 @@ sealed partial class IslandWindow : Window
         if (next == "hidden") return Side ? new(4, 56) : new(56, 4);
         var root = (next switch { "hover" => hover, "notice" => notice, "workspace" => workspace, _ => compact }).Root;
         // A layout pass, not a bare Measure: rows just added deep inside have to be counted.
-        root.Width = next == "compact" ? double.NaN : CardWidth; root.Height = double.NaN; UpdateLayout();
+        var wide = next == "hover" ? HoverWidth : CardWidth; root.Width = next == "compact" ? double.NaN : wide; root.Height = double.NaN; UpdateLayout();
         if (next == "compact") return Side ? new(40, Math.Max(56, Math.Ceiling(root.DesiredSize.Height))) : new(Math.Max(56, Math.Ceiling(root.DesiredSize.Width)), 36);
-        return new(CardWidth, Math.Clamp(Math.Ceiling(root.DesiredSize.Height), 44, CanvasHeight - 2 * EdgeGap));
+        return new(wide, Math.Clamp(Math.Ceiling(root.DesiredSize.Height), 44, CanvasHeight - 2 * EdgeGap));
     }
     public void ChangeMode(string next, bool animate = true, bool activate = true)
     {
@@ -165,6 +165,7 @@ sealed partial class IslandWindow : Window
         radius.Target = next switch { "hidden" => 2, "compact" => Math.Min(size.Width, size.Height) / 2, _ => 24 };
         rest.Target = next == "hidden" ? 1 : 0;
         light.Target = next == "workspace" ? 14 + workspaceStand.ActualHeight / 2 : size.Height / 2; // behind the companion
+        aside.Target = (next == "hover" ? hoverStand : workspaceStand).Place / 2;
         // Opening has a little life in it; closing simply settles.
         foreach (var spring in outline) { spring.Stiffness = next is "hidden" or "compact" ? 420 : 330; spring.Damping = next is "hidden" or "compact" ? 41 : 29; }
         foreach (var view in views)
@@ -223,7 +224,7 @@ sealed partial class IslandWindow : Window
             view.Root.Visibility = shown < .004 && view.Opacity.Target == 0 ? Visibility.Hidden : Visibility.Visible;
         }
         foreach (var row in hoverRows.Concat(workspaceRows)) row.Shown = Math.Clamp((row.OnHover ? hover : workspace).Opacity.Value, 0, 1);
-        Canvas.SetLeft(glow, rect.X + Stand.Width0 / 2 - glow.Width / 2); Canvas.SetTop(glow, rect.Y + light.Value - glow.Height / 2);
+        Canvas.SetLeft(glow, rect.X + aside.Value - glow.Width / 2); Canvas.SetTop(glow, rect.Y + light.Value - glow.Height / 2);
     }
 
     // --- place on the screen -----------------------------------------------------------

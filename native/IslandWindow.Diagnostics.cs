@@ -54,11 +54,11 @@ sealed partial class IslandWindow
             Check("working-agent-breathes-while-seen", hoverRows[0].Breathing && !hoverRows[1].Breathing);
             Check("companion-has-its-own-place", hoverStand.Pet is { IsVisible: true, HasActiveClocks: true } && hoverStand.Pet.TranslatePoint(new(28, 0), hover.Root).X <= hoverRows[0].TranslatePoint(new(), hover.Root).X && hoverStand.Pet.TranslatePoint(new(), hover.Root).X >= 8);
             Check("hover-shows-both-limits", hoverRows.All(r => r.HasLimits && r.Reading.Five.EndsWith('%') && r.Reading.Week.EndsWith('%')));
-            Check("limits-stay-inside-the-row", hoverRows.All(r => r.Limits.TranslatePoint(new(r.Limits.ActualWidth, 0), hover.Root).X <= CardWidth - 19));
-            Check("computer-line-is-complete", hoverMachine.Text == "内存剩 1.6 GB|占用 Edge 3.2 · 微信 1.1 GB" && hoverMachine.Complete);
-            hoverMachine.Show(new Machine(.8, 16, 8, 18, false)); UpdateLayout(); Check("battery-shows-when-unplugged", hoverMachine.Text.EndsWith("电量 18%") && hoverMachine.Complete);
+            Check("limits-stay-inside-the-row", hoverRows.All(r => r.Limits.TranslatePoint(new(r.Limits.ActualWidth, 0), hover.Root).X <= HoverWidth - 15)); Check("hover-card-is-narrow", targetRect.Width == HoverWidth && hoverRows.All(r => r.NameFits));
+            Check("computer-line-is-complete", hoverMachine.Text == "内存剩 1.6 GB|Edge 3.2 · 微信 1.1 GB" && hoverMachine.Complete);
+            hoverMachine.Show(new Machine(.8, 16, 8, 18, false)); hoverMachine.Show(backend.Heaviest(2)); UpdateLayout(); Capture("hover-battery"); Check("battery-shows-when-unplugged", hoverMachine.Text.EndsWith("电量 18%") && hoverMachine.Complete);
             var began = DateTime.UtcNow.AddMinutes(-12.5); TaskLine Line(int n, string status = "working", bool known = true) => new("t" + n, "项目" + n, "第 " + n + " 项任务的说明文字，长到需要省略才放得下", status, known ? began.AddMinutes(n) : null);
-            Running("claude"); backend.Pretend(Line(1)); ChangeMode("hover"); await Settled(); Capture("hover-task"); Check("single-task-shows-its-time", hoverRows[0].TimeText == "11 分钟" && hoverRows[0].TaskLabels.Length == 0);
+            Running("claude"); backend.Pretend(Line(1)); ChangeMode("hover"); await Settled(); Capture("hover-task"); Check("single-task-shows-its-time", hoverRows[0].TimeText.StartsWith("11 分钟 · ") && hoverRows[0].TaskLabels.Length == 0);
             backend.Pretend(Line(1, "waiting"), Line(2), Line(3, known: false)); await Settled(); ChangeMode("hover"); await Settled(); Capture("hover-tasks");
             Check("parallel-tasks-get-a-line-each", hoverRows[0].TaskLabels.SequenceEqual(new[] { "项目1|等你处理", "项目2|10 分钟", "项目3|" }) && hoverStand.Pet.HasActiveClocks);
             ChangeMode("workspace"); await Settled(); Capture("workspace-tasks"); Check("tasks-and-list-fit-the-panel", workspaceRows[0].TaskLabels.Length == 3 && workspace.Root.DesiredSize.Height <= CanvasHeight - 2 * EdgeGap + .5);
@@ -75,7 +75,7 @@ sealed partial class IslandWindow
             Running("claude"); ChangeMode("hover"); await Settled(); Capture("hover-one");
             Check("closed-agent-disappears", hoverRows.Count == 1 && hoverRows[0].Agent!.Id == "claude" && targetRect.Height < 100);
             Running("claude", "codex", "gemini", "workbuddy"); ChangeMode("hover"); await Settled(); Capture("hover-four");
-            Check("agent-without-limits-says-so", hoverRows.Count == 4 && hoverRows.Where(r => r.Agent!.Id is "gemini" or "workbuddy").All(r => !r.HasLimits));
+            Check("agent-without-limits-says-so", hoverRows.Count == 4 && hoverRows.All(r => r.NameFits) && hoverRows.Where(r => r.Agent!.Id is "gemini" or "workbuddy").All(r => !r.HasLimits));
             Running(); ChangeMode("hover"); await Settled(); Capture("hover-none"); Check("empty-card-has-the-companion", hoverRows.Count == 0 && hoverStand.Pet is { IsVisible: true, HasActiveClocks: true });
             ChangeMode("compact"); await Settled(); Capture("compact-none"); Check("companion-rests-when-not-shown", !hoverStand.Pet.HasActiveClocks);
             Running("codex", "claude"); ChangeMode("compact"); await Settled(); Capture("compact");
