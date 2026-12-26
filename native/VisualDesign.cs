@@ -51,7 +51,7 @@ sealed class Meter : FrameworkElement
     double shown = 1;
     string reset = "";
     // Detailed adds when the limit starts over.
-    public Meter(string name, bool detailed = false, double width = 66) { this.name = name; this.detailed = detailed; Width = width; Height = detailed ? 41 : 26; }
+    public Meter(string name, bool detailed = false) { this.name = name; this.detailed = detailed; Width = 66; Height = detailed ? 41 : 26; }
     public string ResetText => reset;
     public string Reading => window == null ? "—" : window.Reset ? "已重置" : $"{window.RemainingPercent:0.#}%";
     public void Show(QuotaWindow? next)
@@ -71,8 +71,8 @@ sealed class Meter : FrameworkElement
     {
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         FormattedText Line(string text, Typeface face, double size, Brush brush) => new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, size, brush, null, TextFormattingMode.Display, dpi);
-        var label = Line(name, Regular, 10.5, Label); var value = Line(Reading, Bold, window?.Reset == true ? 11 : Width < 60 ? 12 : 13, Value);
-        context.DrawText(value, new(Math.Round(ActualWidth - value.Width), window?.Reset == true ? 2 : Width < 60 ? 1 : 0));
+        var label = Line(name, Regular, 10.5, Label); var value = Line(Reading, Bold, window?.Reset == true ? 11 : 13, Value);
+        context.DrawText(value, new(Math.Round(ActualWidth - value.Width), window?.Reset == true ? 2 : 0));
         context.DrawText(label, new(0, 3));
         context.DrawRoundedRectangle(Track, null, new Rect(0, 21, ActualWidth, 3), 1.5, 1.5);
         if (reset.Length > 0) context.DrawText(Line(reset, Regular, 10, Note), new(0, 28));
