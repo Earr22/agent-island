@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json.Nodes;
@@ -21,12 +22,12 @@ sealed partial class IslandWindow
     {
         try
         {
-            var checks = new List<object>(); var motion = new List<object>(); var placements = new List<object>(); var resources = new List<object>();
+            var checks = new List<object>(); var cards = new Dictionary<string, double>(); var motion = new List<object>(); var placements = new List<object>(); var resources = new List<object>();
             void Check(string name, bool passed) => checks.Add(new { name, passed });
             async Task Settled() { for (var i = 0; i < 150 && ticking; i++) await Task.Delay(20); await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); }
             void Capture(string name)
             {
-                UpdateLayout(); var area = targetRect; area.Inflate(10, 7); const double scale = 2;
+                UpdateLayout(); cards[name] = targetRect.Height; var area = targetRect; area.Inflate(10, 7); const double scale = 2;
                 var drawing = new DrawingVisual();
                 using (var context = drawing.RenderOpen())
                 {
@@ -136,7 +137,7 @@ sealed partial class IslandWindow
             }
             backend.Settings.Placement = new(); PositionWindow(); ChangeMode("hidden"); await Settled(); await Task.Run(() => Win32.FreeMemory(false)); await Resources("resting", 5000); await Task.Run(() => Win32.FreeMemory(true)); await Resources("long-rest", 4000); await Measure("open-after-rest", () => ChangeMode("hover")); ChangeMode("hidden"); await Settled();
             Check("resting-uses-no-cpu", !ticking && !glance.IsEnabled && !hoverStand.Pet.HasActiveClocks && !workspaceStand.Pet.HasActiveClocks && !noticePet.HasActiveClocks && !compactPet.HasActiveClocks && !hoverRows.Concat(workspaceRows).Any(r => r.Breathing));
-            Json.AtomicWrite(System.IO.Path.Combine(Diagnostics.OutputPath, "native-performance.json"), new { version = "0.13.0-native", software = RenderOptions.ProcessRenderMode.ToString(), renderTier = RenderCapability.Tier >> 16, motion, resources, placements, uiChecks = checks, state = backend.State });
+            Json.AtomicWrite(System.IO.Path.Combine(Diagnostics.OutputPath, "native-performance.json"), new { version = "0.13.0-native", software = RenderOptions.ProcessRenderMode.ToString(), renderTier = RenderCapability.Tier >> 16, motion, resources, placements, cards, animations = SystemParameters.ClientAreaAnimation, screen = ScreenRect().ToString(CultureInfo.InvariantCulture), fonts = new[] { "Segoe UI", "Microsoft YaHei UI" }.Where(f => Fonts.SystemFontFamilies.Any(s => s.Source == f)), uiChecks = checks, state = backend.State });
             Close();
         }
         catch (Exception ex) { Diagnostics.Log("diagnostic", ex.ToString()); Close(); }

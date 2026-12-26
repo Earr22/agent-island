@@ -182,7 +182,8 @@ sealed partial class IslandWindow : Window
         }
         PlaceHotZone(); UpdateLife();
         if (next == "hover" && !same && animate) hoverStand.Pet.Peek(); // a sleeping companion opens its eyes for a moment
-        if (animate && SystemParameters.ClientAreaAnimation) StartTicking(); else SnapMotion();
+        if (animate && (diagnostic || SystemParameters.ClientAreaAnimation)) StartTicking(); // the checks are about the motion, whatever this computer prefers
+        else SnapMotion();
         if (next == "workspace" && !same && activate && !diagnostic) { Activate(); Focus(); }
         if (next == "hidden" && !diagnostic) { settle.Interval = TimeSpan.FromSeconds(2.5); settle.Start(); }
         if (next is "hidden" or "compact" && covered && !hiddenByUser) Hide();

@@ -38,7 +38,12 @@ jobs:
             if (-not $ui.decisionCardRendered -or -not $ui.decisionAnswered -or $ui.httpListenerStarted) { throw "Permission-card UI report failed: $flavor" }
             $process = Start-Process -FilePath "artifacts/release-$flavor/AgentIsland.Native.exe" -ArgumentList '--diagnose', "--output=artifacts/drag-test-$flavor" -PassThru -Wait -WindowStyle Hidden
             if ($process.ExitCode -ne 0) { throw "Drag UI regression failed: $flavor" }
+            $log = "artifacts/drag-test-$flavor/native.log"
+            if (-not (Test-Path -LiteralPath "artifacts/drag-test-$flavor/native-performance.json")) { if (Test-Path -LiteralPath $log) { Write-Output "::error::$(Select-String -LiteralPath $log -SimpleMatch '[diagnostic]' | Select-Object -First 1 -ExpandProperty Line)" }; throw 'UI regression wrote no report.' }
             $drag = Get-Content "artifacts/drag-test-$flavor/native-performance.json" -Raw | ConvertFrom-Json
+            $failed = @($drag.uiChecks | Where-Object { -not $_.passed } | ForEach-Object { $_.name })
+            # Annotations can be read without signing in; the log cannot.
+            if ($failed.Count -or @($drag.placements | Where-Object { -not $_.visibleInsideCanvas -or -not $_.visibleInsideScreen }).Count) { Write-Output "::error::Failed UI checks: $($failed -join ', ') | animations $($drag.animations) | screen $($drag.screen) | fonts $($drag.fonts -join ', ') | cards $($drag.cards | ConvertTo-Json -Compress) | placements $($drag.placements | ConvertTo-Json -Compress)" }
             $required = @('compact-blank-area-draggable', 'hover-blank-area-draggable', 'drag-threshold-preserves-click', 'armed-drag-blocks-hover-transition', 'drag-moves-window-in-dips', 'capture-loss-persists-free-position', 'snap-prompt-balanced-layout', 'workspace-top-grip-draggable')
             foreach ($name in $required) {
               if (-not ($drag.uiChecks | Where-Object { $_.name -eq $name -and $_.passed })) { throw "Missing or failed UI check: $flavor / $name" }
